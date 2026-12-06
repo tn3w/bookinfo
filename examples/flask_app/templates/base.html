@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Shelf{% endblock %}</title>
+  <style>
+    :root { color-scheme: light dark; --accent: #b4532a; --muted: #8888; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    header { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    form.search { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0; }
+    input, select, button { font: inherit; padding: .35rem .6rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 1rem; padding: 0; list-style: none; }
+    .card img, .card .blank { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: var(--muted); }
+    .card .blank { display: grid; place-items: center; color: var(--muted); }
+    .card strong { display: block; line-height: 1.25; }
+    .muted { color: var(--muted); font-size: .9rem; }
+    .tags a { display: inline-block; border: 1px solid var(--muted); border-radius: 1rem; padding: 0 .6rem; margin: 0 .25rem .25rem 0; }
+    .detail { display: grid; grid-template-columns: 14rem 1fr; gap: 1.5rem; }
+    @media (max-width: 40rem) { .detail { grid-template-columns: 1fr; } }
+    table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+    td, th { text-align: left; padding: .2rem .5rem; border-bottom: 1px solid var(--muted); }
+    nav.pager { display: flex; justify-content: space-between; margin: 1.5rem 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><a href="{{ url_for('home') }}">Shelf</a></h1>
+    <a href="{{ url_for('random') }}">Random book</a>
+  </header>
+  {% block content %}{% endblock %}
+</body>
+</html>

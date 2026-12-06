@@ -43,18 +43,7 @@ with BookInfo(timeout=30) as books:
 ```
 
 Every method returns a frozen dataclass from `bookinfo.models` (`SearchPage`, `Work`,
-`Author`, `Series`, ...) with attribute access and full type hints. Every field is always
-present: whatever the API leaves out is `None`, so there is no `KeyError` and no
-`.get()`:
-
-```python
-book = bookinfo.work(82563)
-
-if book.series is not None and book.series.next is not None:
-    print("Continue with", bookinfo.work(book.series.next).title)
-
-print(book.year or "unknown year", book.cover)
-```
+`Author`, `Series`, ...) with attribute access and full type hints.
 
 Filters are typed keyword arguments (`Options`):
 `language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page` and `limit`.
@@ -91,6 +80,16 @@ Failed requests raise `BookInfoError` with `status`, `code` (`invalid_parameter`
 `not_found`, `rate_limited`, `unavailable`) and `message`. Rate limited (429) and
 unavailable (503) answers are retried, honouring `Retry-After`; tune it with
 `BookInfo(retries=2, timeout=10)`. Moved work ids are followed automatically.
+
+## Example
+
+[examples/flask_app](examples/flask_app) is a small book browser built with Flask: search
+with filters, book pages with series navigation, editions and similar books, authors,
+series, ISBN lookup and a random book.
+
+```sh
+uv run --with flask flask --app examples/flask_app/app run
+```
 
 ## Development
 

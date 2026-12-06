@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "macros.html" import book_card %}
+{% block title %}{{ series.name }} · Shelf{% endblock %}
+{% block content %}
+<h2>{{ series.name }}</h2>
+<p class="muted">{{ series.works | length }} books in reading order</p>
+<ul class="grid">
+  {% for book in series.works %}{{ book_card(book) }}{% endfor %}
+</ul>
+{% endblock %}
