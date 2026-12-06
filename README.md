@@ -22,8 +22,8 @@ Requires Python 3.9+. The only dependency is [httpx](https://www.python-httpx.or
 ```python
 import bookinfo
 
-print(bookinfo.isbn("978-0-7475-3269-9")["book"]["title"])
-print(bookinfo.search("dune", tag="fantasy")["results"][0]["title"])
+print(bookinfo.isbn("978-0-7475-3269-9").book.title)
+print(bookinfo.search("dune", tag="fantasy").results[0].title)
 ```
 
 Every endpoint is available as a module-level function that shares one connection pool.
@@ -34,18 +34,29 @@ from bookinfo import BookInfo
 
 with BookInfo(timeout=30) as books:
     hits = books.search("foundation", year_to=1960, limit=5)
-    print([book["title"] for book in hits["results"]])
+    print([book.title for book in hits.results])
 
     book = books.work(82563)
-    print(book["title"], book["series"]["name"], book["tags"])
+    print(book.title, book.series.name, book.tags)
 
-    print(books.recommend([82563, 27482])["results"])
+    print(books.recommend([82563, 27482]).results)
 ```
 
-Every method returns the decoded JSON of its endpoint as a `TypedDict` from
-`bookinfo.models` (`SearchPage`, `Work`, `Author`, `Series`, ...), so editors and type
-checkers know every field. Fields the API leaves out when empty are `NotRequired`; use
-`.get()` for them. Filters are typed keyword arguments (`Options`):
+Every method returns a frozen dataclass from `bookinfo.models` (`SearchPage`, `Work`,
+`Author`, `Series`, ...) with attribute access and full type hints. Every field is always
+present: whatever the API leaves out is `None`, so there is no `KeyError` and no
+`.get()`:
+
+```python
+book = bookinfo.work(82563)
+
+if book.series is not None and book.series.next is not None:
+    print("Continue with", bookinfo.work(book.series.next).title)
+
+print(book.year or "unknown year", book.cover)
+```
+
+Filters are typed keyword arguments (`Options`):
 `language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page` and `limit`.
 
 | Method | Endpoint |
@@ -71,7 +82,7 @@ checkers know every field. Fields the API leaves out when empty are `NotRequired
 
 ```python
 for book in books.paginate(books.author_works, 23919, sort="year"):
-    print(book["year"], book["title"])
+    print(book.year, book.title)
 ```
 
 ### Errors and rate limits

@@ -1,10 +1,24 @@
 import sys
-from typing import Literal, Union
+from dataclasses import dataclass, fields, is_dataclass
+from functools import cache
+from typing import (
+    Any,
+    Literal,
+    Optional,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 if sys.version_info >= (3, 11):
-    from typing import NotRequired, TypedDict
+    from typing import TypedDict
 else:
-    from typing_extensions import NotRequired, TypedDict
+    from typing_extensions import TypedDict
+
+T = TypeVar("T")
+model = dataclass(frozen=True)
 
 
 class Options(TypedDict, total=False):
@@ -19,179 +33,205 @@ class Options(TypedDict, total=False):
     limit: int
 
 
-class AuthorReference(TypedDict):
+@model
+class AuthorReference:
     id: int
     name: str
 
 
-class WorkSummary(TypedDict):
+@model
+class WorkSummary:
     id: int
     language: str
     title: str
-    subtitle: NotRequired[str]
     authors: list[AuthorReference]
     url: str
-    year: NotRequired[int]
-    cover: NotRequired[str]
-    covers: NotRequired[dict[str, str]]
+    subtitle: Optional[str]
+    year: Optional[int]
+    cover: Optional[str]
+    covers: Optional[dict[str, str]]
 
 
-class Tag(TypedDict):
+@model
+class Tag:
     slug: str
     label: str
 
 
+@model
 class TagCount(Tag):
     category: str
     works: int
 
 
-class WorkSeries(TypedDict):
+@model
+class WorkSeries:
     id: int
     name: str
-    position: NotRequired[int]
-    previous: NotRequired[int]
-    next: NotRequired[int]
+    position: Optional[int]
+    previous: Optional[int]
+    next: Optional[int]
 
 
-class Stats(TypedDict, total=False):
-    readers: int
-    ratings: int
-    rating: float
-    editions: int
+@model
+class Stats:
+    readers: Optional[int]
+    ratings: Optional[int]
+    rating: Optional[float]
+    editions: Optional[int]
 
 
-class Edition(TypedDict, total=False):
-    year: int
-    publisher: str
-    isbn: str
-    format: int
-    cover: int
-    language: str
-    price: str
+@model
+class Edition:
+    isbn: Optional[str]
+    year: Optional[int]
+    publisher: Optional[str]
+    format: Optional[int]
+    cover: Optional[int]
+    language: Optional[str]
+    price: Optional[str]
 
 
-class LanguageTitle(TypedDict):
+@model
+class LanguageTitle:
     language: str
     title: str
     url: str
 
 
-class Text(TypedDict):
+@model
+class Text:
     language: str
     text: str
 
 
-class Contributor(TypedDict):
+@model
+class Contributor:
     role: str
     name: str
 
 
-class Link(TypedDict):
+@model
+class Link:
     label: str
     url: str
 
 
-class Award(TypedDict):
+@model
+class Award:
     name: str
     result: str
-    year: NotRequired[int]
+    year: Optional[int]
 
 
+@model
 class Work(WorkSummary):
     languages: list[LanguageTitle]
-    translated: NotRequired[bool]
-    description: NotRequired[Text]
-    descriptions: NotRequired[list[Text]]
-    titles: NotRequired[list[Text]]
-    original_title: NotRequired[str]
-    original_language: NotRequired[str]
-    first_published: NotRequired[Union[int, str]]
-    tags: NotRequired[list[Tag]]
-    series: NotRequired[WorkSeries]
-    stats: NotRequired[Stats]
-    translators: NotRequired[list[str]]
-    contributors: NotRequired[list[Contributor]]
-    identifiers: NotRequired[list[str]]
-    editions: NotRequired[list[Edition]]
-    settings: NotRequired[list[str]]
-    characters: NotRequired[list[str]]
-    awards: NotRequired[list[Award]]
-    links: NotRequired[list[Link]]
+    translated: Optional[bool]
+    description: Optional[Text]
+    descriptions: Optional[list[Text]]
+    titles: Optional[list[Text]]
+    original_title: Optional[str]
+    original_language: Optional[str]
+    first_published: Optional[Union[int, str]]
+    tags: Optional[list[Tag]]
+    series: Optional[WorkSeries]
+    stats: Optional[Stats]
+    translators: Optional[list[str]]
+    contributors: Optional[list[Contributor]]
+    identifiers: Optional[list[str]]
+    editions: Optional[list[Edition]]
+    settings: Optional[list[str]]
+    characters: Optional[list[str]]
+    awards: Optional[list[Award]]
+    links: Optional[list[Link]]
 
 
-class Page(TypedDict):
+@model
+class Page:
     page: int
     limit: int
     more: bool
     results: list[WorkSummary]
 
 
+@model
 class SearchPage(Page):
     query: str
 
 
+@model
 class CataloguePage(Page):
     language: str
     total: int
 
 
+@model
 class AuthorWorksPage(Page):
     author: int
     sort: str
     total: int
 
 
-class Suggestion(TypedDict):
+@model
+class Suggestion:
     kind: Literal["author", "work"]
     id: int
     label: str
     detail: str
-    language: NotRequired[str]
+    language: Optional[str]
 
 
-class Suggestions(TypedDict):
+@model
+class Suggestions:
     query: str
     suggestions: list[Suggestion]
 
 
-class Works(TypedDict):
+@model
+class Works:
     results: list[WorkSummary]
-    missing: NotRequired[list[int]]
+    missing: Optional[list[int]]
 
 
-class Similar(TypedDict):
+@model
+class Similar:
     work: int
     results: list[WorkSummary]
 
 
-class Recommendations(TypedDict):
+@model
+class Recommendations:
     seeds: list[int]
     results: list[WorkSummary]
 
 
-class IsbnMatch(TypedDict):
+@model
+class IsbnMatch:
     isbn: str
-    isbn10: NotRequired[str]
+    isbn10: Optional[str]
     work: int
     language: str
     book: WorkSummary
 
 
-class IsbnMatches(TypedDict):
+@model
+class IsbnMatches:
     results: list[IsbnMatch]
-    missing: NotRequired[list[str]]
-    invalid: NotRequired[list[str]]
+    missing: Optional[list[str]]
+    invalid: Optional[list[str]]
 
 
-class IsbnCheck(TypedDict):
+@model
+class IsbnCheck:
     input: str
     valid: bool
-    isbn13: NotRequired[str]
-    isbn10: NotRequired[str]
+    isbn13: Optional[str]
+    isbn10: Optional[str]
 
 
-class SeriesHit(TypedDict):
+@model
+class SeriesHit:
     id: int
     name: str
     language: str
@@ -199,17 +239,20 @@ class SeriesHit(TypedDict):
     url: str
 
 
-class SeriesHits(TypedDict):
+@model
+class SeriesHits:
     query: str
     results: list[SeriesHit]
 
 
+@model
 class SeriesVolume(WorkSummary):
     work: int
     position: int
 
 
-class Series(TypedDict):
+@model
+class Series:
     id: int
     name: str
     language: str
@@ -217,57 +260,84 @@ class Series(TypedDict):
     works: list[SeriesVolume]
 
 
-class AuthorHit(TypedDict):
+@model
+class AuthorHit:
     id: int
     name: str
     works: int
     url: str
-    born: NotRequired[int]
-    photo: NotRequired[str]
+    born: Optional[int]
+    photo: Optional[str]
 
 
-class AuthorHits(TypedDict):
+@model
+class AuthorHits:
     query: str
     results: list[AuthorHit]
 
 
-class Author(TypedDict):
+@model
+class Author:
     id: int
     name: str
     url: str
     works: list[int]
-    born: NotRequired[int]
-    died: NotRequired[int]
-    birth_date: NotRequired[str]
-    death_date: NotRequired[str]
-    birthplace: NotRequired[str]
-    deathplace: NotRequired[str]
-    names: NotRequired[list[str]]
-    bio: NotRequired[str]
-    bios: NotRequired[list[Text]]
-    identifiers: NotRequired[list[str]]
-    photo: NotRequired[str]
-    photos: NotRequired[dict[str, str]]
-    nationality: NotRequired[list[str]]
-    occupations: NotRequired[list[str]]
-    education: NotRequired[list[str]]
-    influences: NotRequired[list[str]]
-    movements: NotRequired[list[str]]
-    awards: NotRequired[list[Award]]
-    links: NotRequired[list[Link]]
+    born: Optional[int]
+    died: Optional[int]
+    birth_date: Optional[str]
+    death_date: Optional[str]
+    birthplace: Optional[str]
+    deathplace: Optional[str]
+    names: Optional[list[str]]
+    bio: Optional[str]
+    bios: Optional[list[Text]]
+    identifiers: Optional[list[str]]
+    photo: Optional[str]
+    photos: Optional[dict[str, str]]
+    nationality: Optional[list[str]]
+    occupations: Optional[list[str]]
+    education: Optional[list[str]]
+    influences: Optional[list[str]]
+    movements: Optional[list[str]]
+    awards: Optional[list[Award]]
+    links: Optional[list[Link]]
 
 
-class Tags(TypedDict):
+@model
+class Tags:
     language: str
     tags: list[TagCount]
 
 
-class Language(TypedDict):
+@model
+class Language:
     code: str
     name: str
     works: int
     url: str
 
 
-class Languages(TypedDict):
+@model
+class Languages:
     languages: list[Language]
+
+
+@cache
+def field_types(cls: type) -> dict[str, Any]:
+    return get_type_hints(cls)
+
+
+def build(hint: Any, value: Any) -> Any:
+    if value is None:
+        return None
+    if is_dataclass(hint):
+        types = field_types(hint)
+        return hint(
+            **{f.name: build(types[f.name], value.get(f.name)) for f in fields(hint)}
+        )
+    arguments = [argument for argument in get_args(hint) if argument is not type(None)]
+    if get_origin(hint) is Union and len(arguments) == 1:
+        return build(arguments[0], value)
+    if get_origin(hint) is list:
+        return [build(arguments[0], item) for item in value]
+    return value
