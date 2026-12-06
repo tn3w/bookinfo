@@ -16,22 +16,34 @@ dependencies = [
 ]
 keywords = ["books", "isbn", "openlibrary", "api-client", "shlf"]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries",
     "Typing :: Typed",
 ]
 
 [project.urls]
 Homepage = "https://github.com/tn3w/bookinfo"
+Source = "https://github.com/tn3w/bookinfo"
 Issues = "https://github.com/tn3w/bookinfo/issues"
 API = "https://shlf.bid/openapi.json"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]
 
 [tool.ruff]
 line-length = 90
 
 [tool.ruff.lint]
-ignore = ["FA100"]
+select = ["E", "F", "I", "UP", "B"]

@@ -1,8 +1,7 @@
 import re
 from functools import cache
 
-import httpx
-from flask import Flask, Response, abort, redirect, render_template, request, url_for
+from flask import Flask, redirect, render_template, request, url_for
 
 import bookinfo
 from bookinfo import BookInfoError
@@ -12,39 +11,7 @@ ISBN_PATTERN = re.compile(r"[\d -]{9,16}[\dXx]")
 FILTER_KEYS = ("language", "tag", "year_from", "year_to", "sort", "page")
 
 app = Flask(__name__)
-images = httpx.Client(timeout=10)
-
-
-def proxy_image(url):
-    response = images.get(url)
-    if response.is_error:
-        abort(response.status_code)
-    headers = {"Cache-Control": "public, max-age=31536000, immutable"}
-    return Response(response.content, mimetype="image/avif", headers=headers)
-
-
-@app.template_global()
-def cover_url(work_id, language, width=320):
-    return url_for("cover", work_id=work_id, language=language, width=width)
-
-
-@app.template_global()
-def photo_url(author_id, width=192):
-    return url_for("photo", author_id=author_id, width=width)
-
-
-@app.get("/cover/<int:work_id>/<language>/<int:width>")
-def cover(work_id, language, width):
-    if width not in (160, 320, 640) or not language.isalpha():
-        abort(404)
-    return proxy_image(bookinfo.cover_url(work_id, language, width))
-
-
-@app.get("/photo/<int:author_id>/<int:width>")
-def photo(author_id, width):
-    if width not in (96, 192):
-        abort(404)
-    return proxy_image(bookinfo.photo_url(author_id, width))
+app.jinja_env.globals.update(cover_url=bookinfo.cover_url, photo_url=bookinfo.photo_url)
 
 
 @cache

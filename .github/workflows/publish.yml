@@ -7,9 +7,12 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      - run: test "v$(uv version --short)" = "${{ github.event.release.tag_name }}"
       - run: uv run pytest
       - run: uv build
       - uses: actions/upload-artifact@v7

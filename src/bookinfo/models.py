@@ -1,36 +1,8 @@
-import sys
 from dataclasses import dataclass, fields, is_dataclass
-from functools import cache
-from typing import (
-    Any,
-    Literal,
-    Optional,
-    TypeVar,
-    Union,
-    get_args,
-    get_origin,
-    get_type_hints,
-)
-
-if sys.version_info >= (3, 11):
-    from typing import TypedDict
-else:
-    from typing_extensions import TypedDict
+from typing import Any, Literal, Optional, TypeVar, Union, get_args, get_origin
 
 T = TypeVar("T")
 model = dataclass(frozen=True)
-
-
-class Options(TypedDict, total=False):
-    language: str
-    author: int
-    tag: str
-    year_from: int
-    year_to: int
-    cover: bool
-    sort: Literal["popular", "year", "newest", "title"]
-    page: int
-    limit: int
 
 
 @model
@@ -157,7 +129,7 @@ class Page:
 
 @model
 class SearchPage(Page):
-    query: str
+    query: Optional[str]
 
 
 @model
@@ -184,7 +156,7 @@ class Suggestion:
 
 @model
 class Suggestions:
-    query: str
+    query: Optional[str]
     suggestions: list[Suggestion]
 
 
@@ -224,7 +196,7 @@ class IsbnMatches:
 
 @model
 class IsbnCheck:
-    input: str
+    input: Optional[str]
     valid: bool
     isbn13: Optional[str]
     isbn10: Optional[str]
@@ -241,7 +213,7 @@ class SeriesHit:
 
 @model
 class SeriesHits:
-    query: str
+    query: Optional[str]
     results: list[SeriesHit]
 
 
@@ -272,7 +244,7 @@ class AuthorHit:
 
 @model
 class AuthorHits:
-    query: str
+    query: Optional[str]
     results: list[AuthorHit]
 
 
@@ -322,19 +294,11 @@ class Languages:
     languages: list[Language]
 
 
-@cache
-def field_types(cls: type) -> dict[str, Any]:
-    return get_type_hints(cls)
-
-
 def build(hint: Any, value: Any) -> Any:
     if value is None:
         return None
-    if is_dataclass(hint):
-        types = field_types(hint)
-        return hint(
-            **{f.name: build(types[f.name], value.get(f.name)) for f in fields(hint)}
-        )
+    if isinstance(hint, type) and is_dataclass(hint):
+        return hint(**{f.name: build(f.type, value.get(f.name)) for f in fields(hint)})
     arguments = [argument for argument in get_args(hint) if argument is not type(None)]
     if get_origin(hint) is Union and len(arguments) == 1:
         return build(arguments[0], value)

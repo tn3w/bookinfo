@@ -1,7 +1,7 @@
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from time import sleep
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, Optional, TypedDict, TypeVar
 from urllib.parse import quote
 
 import httpx
@@ -15,7 +15,6 @@ from bookinfo.models import (
     IsbnMatch,
     IsbnMatches,
     Languages,
-    Options,
     Page,
     Recommendations,
     SearchPage,
@@ -36,10 +35,23 @@ else:
     from typing_extensions import Self, Unpack
 
 BASE_URL = "https://shlf.bid"
-RETRY_STATUSES = {429, 503}
+RETRY_STATUSES = {429, 502, 503, 504}
+MAX_PAGE = 50
 MAX_RETRY_DELAY = 30
 
 T = TypeVar("T")
+
+
+class Options(TypedDict, total=False):
+    language: str
+    author: int
+    tag: str
+    year_from: int
+    year_to: int
+    cover: bool
+    sort: Literal["popular", "year", "newest", "title"]
+    page: int
+    limit: int
 
 
 class BookInfoError(Exception):
@@ -57,9 +69,9 @@ def join(values: Iterable[Any]) -> str:
 def to_error(response: httpx.Response) -> BookInfoError:
     try:
         error = response.json()["error"]
+        return BookInfoError(response.status_code, error["code"], error["message"])
     except (ValueError, KeyError, TypeError):
-        error = {"code": "http_error", "message": response.reason_phrase}
-    return BookInfoError(response.status_code, error["code"], error["message"])
+        return BookInfoError(response.status_code, "http_error", response.reason_phrase)
 
 
 def retry_delay(response: httpx.Response, attempt: int) -> float:
@@ -72,12 +84,20 @@ def retry_delay(response: httpx.Response, attempt: int) -> float:
 
 class BookInfo:
     def __init__(
-        self, base_url: str = BASE_URL, *, timeout: float = 10, retries: int = 2
+        self,
+        base_url: str = BASE_URL,
+        *,
+        timeout: float = 10,
+        retries: int = 2,
+        transport: Optional[httpx.BaseTransport] = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.retries = retries
         self.http = httpx.Client(
-            base_url=f"{self.base_url}/api/v1", timeout=timeout, follow_redirects=True
+            base_url=f"{self.base_url}/api/v1",
+            timeout=timeout,
+            follow_redirects=True,
+            transport=transport,
         )
 
     def __enter__(self) -> Self:
@@ -165,7 +185,7 @@ class BookInfo:
         while True:
             data = method(*args, page=page, **options)
             yield from data.results
-            if not data.more:
+            if not data.more or page == MAX_PAGE:
                 return
             page += 1
 

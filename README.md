@@ -78,7 +78,7 @@ for book in books.paginate(books.author_works, 23919, sort="year"):
 
 Failed requests raise `BookInfoError` with `status`, `code` (`invalid_parameter`,
 `not_found`, `rate_limited`, `unavailable`) and `message`. Rate limited (429) and
-unavailable (503) answers are retried, honouring `Retry-After`; tune it with
+temporarily unavailable (502, 503, 504) answers are retried, honouring `Retry-After`; tune it with
 `BookInfo(retries=2, timeout=10)`. Moved work ids are followed automatically.
 
 ## Example

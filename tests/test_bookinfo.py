@@ -8,11 +8,7 @@ from bookinfo import BookInfo, BookInfoError
 
 
 def make_client(handler, **options):
-    client = BookInfo(**options)
-    client.http = httpx.Client(
-        base_url=client.http.base_url, transport=httpx.MockTransport(handler)
-    )
-    return client
+    return BookInfo(transport=httpx.MockTransport(handler), **options)
 
 
 def error_response(status, code, headers=None):
@@ -20,7 +16,7 @@ def error_response(status, code, headers=None):
     return httpx.Response(status, json=body, headers=headers)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def delays(monkeypatch):
     recorded = []
     monkeypatch.setattr(bookinfo, "sleep", recorded.append)
@@ -76,6 +72,8 @@ def test_calls_build_the_documented_request(call, path, params):
     [
         (error_response(404, "not_found"), 404, "not_found"),
         (httpx.Response(502, text="<html>bad gateway</html>"), 502, "http_error"),
+        (httpx.Response(400, json={"error": "boom"}), 400, "http_error"),
+        (httpx.Response(400, json={"error": {"message": "x"}}), 400, "http_error"),
     ],
 )
 def test_failed_requests_raise_book_info_error(response, status, code):
@@ -85,6 +83,15 @@ def test_failed_requests_raise_book_info_error(response, status, code):
         client.work(1)
 
     assert (raised.value.status, raised.value.code) == (status, code)
+
+
+def test_moved_work_ids_are_followed():
+    def handler(request):
+        if request.url.path == "/api/v1/works/1":
+            return httpx.Response(301, headers={"Location": "/api/v1/works/9"})
+        return httpx.Response(200, json=work_json(9))
+
+    assert make_client(handler).work(1).id == 9
 
 
 def test_rate_limit_is_retried_after_the_requested_delay(delays):
@@ -171,6 +178,29 @@ def test_unknown_response_fields_are_ignored():
     page = make_client(lambda request: httpx.Response(200, json=body)).search("dune")
 
     assert page.results[0].id == 1
+
+
+def test_paginate_stops_at_the_last_page_the_api_allows():
+    pages = []
+
+    def handler(request):
+        pages.append(int(request.url.params["page"]))
+        return httpx.Response(200, json=page_json([work_json(1)], more=True))
+
+    client = make_client(handler)
+
+    assert len(list(client.paginate(client.search, "dune"))) == bookinfo.MAX_PAGE
+    assert pages[-1] == bookinfo.MAX_PAGE
+
+
+def test_every_method_has_a_module_level_function():
+    methods = {
+        name
+        for name, value in vars(BookInfo).items()
+        if callable(value) and not name.startswith(("_", "get", "close"))
+    }
+
+    assert all(callable(getattr(bookinfo, name)) for name in methods)
 
 
 def test_module_functions_share_the_default_client(monkeypatch):
