@@ -76,14 +76,21 @@ for book in bookinfo.paginate(bookinfo.author_works, 23919, sort="year"):
     print(book.year, book.title)
 ```
 
-### Errors and rate limits
+### Errors, retries and rate limits
 
-Failed requests raise `BookInfoError` with `status`, `code` (`invalid_parameter`,
-`not_found`, `rate_limited`, `unavailable`, `http_error`, and `network_error` or
-`invalid_response` when no usable answer arrived; `status` is 0 without a response) and
-`message`. Network failures are not retried. Rate limited (429) and
-temporarily unavailable (502, 503, 504) answers are retried, honouring `Retry-After` (capped at 30 s); tune it with
-`BookInfo(retries=2, timeout=10)`. Moved work ids are followed automatically.
+Every failure raises `BookInfoError` with `status`, `code` and `message`. Codes:
+`invalid_parameter`, `not_found`, `rate_limited`, `unavailable`, `http_error`, and
+`network_error` or `invalid_response` when no usable answer arrived (`status` is 0
+without a response).
+
+Requests are idempotent GETs, so rate limited (429) and temporarily unavailable
+(502, 503, 504) answers and dropped connections are retried with backoff, honouring
+`Retry-After` (capped at 30 s). Tune it with `BookInfo(retries=2, timeout=10)`; the API
+is rate limited per IP. Moved work ids are followed automatically.
+
+A `BookInfo` keeps connections alive and is safe to share between threads; the
+module-level functions use one shared instance. Proxy and CA environment variables
+(`HTTPS_PROXY`, `SSL_CERT_FILE`) are honoured.
 
 ## Example
 

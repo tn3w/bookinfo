@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bookinfo"
-version = "0.1.1"
 description = "Python client for the free shlf.bid book API: books, authors, series, ISBNs and covers"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
+dynamic = ["version"]
 requires-python = ">=3.9"
 dependencies = [
     "httpx>=0.27",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 keywords = ["books", "isbn", "openlibrary", "api-client", "shlf"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -38,6 +38,9 @@ API = "https://shlf.bid/openapi.json"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyright", "ruff"]
+
+[tool.hatch.version]
+path = "src/bookinfo/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 include = ["src", "tests", "README.md", "LICENSE"]

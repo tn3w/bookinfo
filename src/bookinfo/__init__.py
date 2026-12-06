@@ -27,13 +27,16 @@ from bookinfo.models import (
     Work,
     Works,
     WorkSummary,
-    build,
+    converter,
 )
 
 if sys.version_info >= (3, 11):
     from typing import Self, Unpack
 else:
     from typing_extensions import Self, Unpack
+
+__version__ = "1.0.0"
+__all__ = ["BookInfo", "BookInfoError", "__version__"]
 
 BASE_URL = "https://shlf.bid"
 RETRY_STATUSES = {429, 502, 503, 504}
@@ -94,13 +97,13 @@ class BookInfoError(Exception):
         return f"{self.code}: {self.message}"
 
 
-def join(values: Iterable[Any]) -> str:
+def _join(values: Iterable[Any]) -> str:
     if isinstance(values, str):
         return values
     return ",".join(map(str, values))
 
 
-def to_error(response: httpx.Response) -> BookInfoError:
+def _to_error(response: httpx.Response) -> BookInfoError:
     try:
         error = response.json()["error"]
         return BookInfoError(response.status_code, error["code"], error["message"])
@@ -108,7 +111,7 @@ def to_error(response: httpx.Response) -> BookInfoError:
         return BookInfoError(response.status_code, "http_error", response.reason_phrase)
 
 
-def retry_delay(response: httpx.Response, attempt: int) -> float:
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
     try:
         delay = float(response.headers["Retry-After"])
     except (KeyError, ValueError):
@@ -136,6 +139,7 @@ class BookInfo:
             base_url=f"{self.base_url}/api/v1",
             timeout=self.timeout,
             follow_redirects=True,
+            headers={"User-Agent": f"bookinfo/{__version__}"},
             transport=self.transport,
         )
 
@@ -148,89 +152,96 @@ class BookInfo:
     def close(self) -> None:
         self.http.close()
 
-    def send(self, path: str, params: dict[str, Any]) -> httpx.Response:
-        try:
-            return self.http.get(path, params=params)
-        except httpx.RequestError as error:
-            raise BookInfoError(0, "network_error", str(error) or repr(error)) from error
+    def _fetch(self, path: str, params: dict[str, Any]) -> httpx.Response:
+        attempt = 0
+        while True:
+            try:
+                response = self.http.get(path, params=params)
+            except httpx.RequestError as error:
+                transient = isinstance(error, httpx.TransportError)
+                if attempt >= self.retries or not transient:
+                    message = str(error) or repr(error)
+                    raise BookInfoError(0, "network_error", message) from error
+                delay = 2**attempt
+            else:
+                if response.status_code not in RETRY_STATUSES or attempt >= self.retries:
+                    return response
+                delay = _retry_delay(response, attempt)
+            sleep(delay)
+            attempt += 1
 
-    def get(self, model: type[T], path: str, **params: Any) -> T:
-        response = self.send(path, params)
-        for attempt in range(self.retries):
-            if response.status_code not in RETRY_STATUSES:
-                break
-            sleep(retry_delay(response, attempt))
-            response = self.send(path, params)
+    def _get(self, model: type[T], path: str, **params: Any) -> T:
+        response = self._fetch(path, params)
         if response.is_error:
-            raise to_error(response)
+            raise _to_error(response)
         try:
-            return build(model, response.json())
+            return converter(model)(response.json())
         except (ValueError, TypeError, AttributeError) as error:
             raise BookInfoError(
                 response.status_code, "invalid_response", str(error)
             ) from error
 
     def search(self, q: str, **options: Unpack[SearchOptions]) -> SearchPage:
-        return self.get(SearchPage, "/search", q=q, **options)
+        return self._get(SearchPage, "/search", q=q, **options)
 
     def suggest(self, q: str) -> Suggestions:
-        return self.get(Suggestions, "/suggest", q=q)
+        return self._get(Suggestions, "/suggest", q=q)
 
     def work(self, work_id: int, **options: Unpack[InLanguage]) -> Work:
-        return self.get(Work, f"/works/{work_id}", **options)
+        return self._get(Work, f"/works/{work_id}", **options)
 
     def works(self, work_ids: Iterable[int], **options: Unpack[InLanguage]) -> Works:
-        return self.get(Works, "/works", ids=join(work_ids), **options)
+        return self._get(Works, "/works", ids=_join(work_ids), **options)
 
     def isbn(self, isbn: str) -> IsbnMatch:
-        return self.get(IsbnMatch, f"/isbn/{quote(isbn, safe='')}")
+        return self._get(IsbnMatch, f"/isbn/{quote(isbn, safe='')}")
 
     def isbns(self, isbns: Iterable[str]) -> IsbnMatches:
-        return self.get(IsbnMatches, "/isbn", isbns=join(isbns))
+        return self._get(IsbnMatches, "/isbn", isbns=_join(isbns))
 
     def check_isbn(self, isbn: str) -> IsbnCheck:
-        return self.get(IsbnCheck, f"/isbn/{quote(isbn, safe='')}/check")
+        return self._get(IsbnCheck, f"/isbn/{quote(isbn, safe='')}/check")
 
     def search_series(self, q: str, **options: Unpack[Limit]) -> SeriesHits:
-        return self.get(SeriesHits, "/series", q=q, **options)
+        return self._get(SeriesHits, "/series", q=q, **options)
 
     def series(self, series_id: int, **options: Unpack[InLanguage]) -> Series:
-        return self.get(Series, f"/series/{series_id}", **options)
+        return self._get(Series, f"/series/{series_id}", **options)
 
     def search_authors(self, q: str, **options: Unpack[Limit]) -> AuthorHits:
-        return self.get(AuthorHits, "/authors", q=q, **options)
+        return self._get(AuthorHits, "/authors", q=q, **options)
 
     def author(self, author_id: int, **options: Unpack[InLanguage]) -> Author:
-        return self.get(Author, f"/authors/{author_id}", **options)
+        return self._get(Author, f"/authors/{author_id}", **options)
 
     def author_works(
         self, author_id: int, **options: Unpack[AuthorWorksOptions]
     ) -> AuthorWorksPage:
-        return self.get(AuthorWorksPage, f"/authors/{author_id}/works", **options)
+        return self._get(AuthorWorksPage, f"/authors/{author_id}/works", **options)
 
     def similar(self, work_id: int, **options: Unpack[SimilarOptions]) -> Similar:
-        return self.get(Similar, f"/similar/{work_id}", **options)
+        return self._get(Similar, f"/similar/{work_id}", **options)
 
     def recommend(
         self, work_ids: Iterable[int], **options: Unpack[SimilarOptions]
     ) -> Recommendations:
-        return self.get(Recommendations, "/recommend", ids=join(work_ids), **options)
+        return self._get(Recommendations, "/recommend", ids=_join(work_ids), **options)
 
     def random(self, **options: Unpack[RandomOptions]) -> WorkSummary:
-        return self.get(WorkSummary, "/random", **options)
+        return self._get(WorkSummary, "/random", **options)
 
     def catalogue(
         self, language: str, **options: Unpack[CatalogueOptions]
     ) -> CataloguePage:
-        return self.get(
+        return self._get(
             CataloguePage, f"/catalogue/{quote(language, safe='')}", **options
         )
 
     def tags(self, **options: Unpack[InLanguage]) -> Tags:
-        return self.get(Tags, "/tags", **options)
+        return self._get(Tags, "/tags", **options)
 
     def languages(self) -> Languages:
-        return self.get(Languages, "/languages")
+        return self._get(Languages, "/languages")
 
     def paginate(
         self, method: Callable[..., Page], *args: Any, **options: Any

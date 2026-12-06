@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass
+from functools import cache
 from typing import Any, Literal, Optional, TypeVar, Union, get_args, get_origin
 
 T = TypeVar("T")
@@ -294,14 +296,29 @@ class Languages:
     languages: list[Language]
 
 
-def build(hint: Any, value: Any) -> Any:
-    if value is None:
-        return None
-    if isinstance(hint, type) and is_dataclass(hint):
-        return hint(**{f.name: build(f.type, value.get(f.name)) for f in fields(hint)})
-    arguments = [argument for argument in get_args(hint) if argument is not type(None)]
-    if get_origin(hint) is Union and len(arguments) == 1:
-        return build(arguments[0], value)
-    if get_origin(hint) is list:
-        return [build(arguments[0], item) for item in value]
+def keep(value: Any) -> Any:
     return value
+
+
+@cache
+def converter(hint: Any) -> Callable[[Any], Any]:
+    arguments = [argument for argument in get_args(hint) if argument is not type(None)]
+    if isinstance(hint, type) and is_dataclass(hint):
+        steps = [(field.name, converter(field.type)) for field in fields(hint)]
+
+        def convert_object(value: Any) -> Any:
+            if value is None:
+                return None
+            return hint(
+                *[
+                    value.get(name) if convert is keep else convert(value.get(name))
+                    for name, convert in steps
+                ]
+            )
+
+        return convert_object
+    if get_origin(hint) is Union and len(arguments) == 1:
+        return converter(arguments[0])
+    if get_origin(hint) is list and (convert_item := converter(arguments[0])) is not keep:
+        return lambda value: None if value is None else [convert_item(i) for i in value]
+    return keep

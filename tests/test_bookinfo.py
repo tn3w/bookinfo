@@ -101,8 +101,11 @@ def test_failed_requests_raise_book_info_error(response, status, code):
     assert (raised.value.status, raised.value.code) == (status, code)
 
 
-def test_network_failures_raise_book_info_error():
+def test_network_failures_are_retried_then_raise_book_info_error(delays):
+    attempts = []
+
     def handler(request):
+        attempts.append(request)
         raise httpx.ConnectError("connection refused")
 
     with pytest.raises(BookInfoError) as raised:
@@ -110,6 +113,33 @@ def test_network_failures_raise_book_info_error():
 
     assert (raised.value.status, raised.value.code) == (0, "network_error")
     assert "connection refused" in raised.value.message
+    assert len(attempts) == 3
+    assert delays == [1, 2]
+
+
+def test_a_dropped_connection_is_retried_and_recovers():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("server disconnected")
+        return httpx.Response(200, json={"languages": []})
+
+    assert make_client(handler).languages().languages == []
+    assert len(calls) == 2
+
+
+def test_requests_identify_the_library():
+    agents = []
+
+    def handler(request):
+        agents.append(request.headers["User-Agent"])
+        return httpx.Response(200, json={"languages": []})
+
+    make_client(handler).languages()
+
+    assert agents == [f"bookinfo/{bookinfo.__version__}"]
 
 
 def test_errors_survive_pickling():
