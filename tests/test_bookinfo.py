@@ -1,4 +1,5 @@
 import os
+import pickle
 
 import httpx
 import pytest
@@ -47,6 +48,21 @@ def delays(monkeypatch):
             "/api/v1/catalogue/de",
             {"tag": "fantasy"},
         ),
+        (lambda client: client.suggest("harry"), "/api/v1/suggest", {"q": "harry"}),
+        (
+            lambda client: client.isbns("0747532699"),
+            "/api/v1/isbn",
+            {"isbns": "0747532699"},
+        ),
+        (lambda client: client.similar(5, limit=3), "/api/v1/similar/5", {"limit": "3"}),
+        (lambda client: client.series(5), "/api/v1/series/5", {}),
+        (
+            lambda client: client.search_authors("tolkien"),
+            "/api/v1/authors",
+            {"q": "tolkien"},
+        ),
+        (lambda client: client.tags(language="de"), "/api/v1/tags", {"language": "de"}),
+        (lambda client: client.random(cover=False), "/api/v1/random", {"cover": "false"}),
         (
             lambda client: client.isbn("0-306/40615 2"),
             "/api/v1/isbn/0-306%2F40615%202",
@@ -96,6 +112,20 @@ def test_network_failures_raise_book_info_error():
     assert "connection refused" in raised.value.message
 
 
+def test_errors_survive_pickling():
+    error = pickle.loads(pickle.dumps(BookInfoError(404, "not_found", "gone")))
+
+    assert (error.status, error.code, str(error)) == (404, "not_found", "not_found: gone")
+
+
+@pytest.mark.parametrize("body", [[], {"results": 5}])
+def test_unexpected_json_shapes_raise_book_info_error(body):
+    client = make_client(lambda request: httpx.Response(200, json=body))
+
+    with pytest.raises(BookInfoError, match="invalid_response"):
+        client.search("dune")
+
+
 def test_successful_but_malformed_answers_raise_book_info_error():
     client = make_client(lambda request: httpx.Response(200, text="<html>captcha"))
 
@@ -114,15 +144,21 @@ def test_moved_work_ids_are_followed():
     assert make_client(handler).work(1).id == 9
 
 
-def test_rate_limit_is_retried_after_the_requested_delay(delays):
+@pytest.mark.parametrize(
+    ("status", "retry_after", "waited"),
+    [(429, "3", 3), (504, "9999", bookinfo.MAX_RETRY_DELAY), (502, "-5", 0)],
+)
+def test_temporary_failures_are_retried_after_a_sane_delay(
+    delays, status, retry_after, waited
+):
     responses = [
-        error_response(429, "rate_limited", {"Retry-After": "3"}),
+        error_response(status, "rate_limited", {"Retry-After": retry_after}),
         httpx.Response(200, json={"languages": []}),
     ]
     client = make_client(lambda request: responses.pop(0))
 
     assert client.languages().languages == []
-    assert delays == [3]
+    assert delays == [waited]
 
 
 def test_retries_back_off_then_give_up(delays):

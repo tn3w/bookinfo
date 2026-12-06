@@ -1,5 +1,6 @@
 import re
 from functools import cache
+from urllib.parse import urlencode
 
 from flask import Flask, redirect, render_template, request, url_for
 
@@ -30,8 +31,7 @@ def filters():
 
 @app.template_global()
 def page_url(number):
-    arguments = {**request.view_args, **request.args.to_dict(), "page": number}
-    return url_for(request.endpoint, **arguments)
+    return f"{request.path}?{urlencode({**request.args.to_dict(), 'page': number})}"
 
 
 @app.context_processor
@@ -44,7 +44,8 @@ def shared():
 
 @app.errorhandler(BookInfoError)
 def show_error(error):
-    return render_template("error.html", error=error), error.status
+    status = error.status if error.status >= 400 else 502
+    return render_template("error.html", error=error), status
 
 
 @app.get("/")
@@ -61,7 +62,8 @@ def search():
     if ISBN_PATTERN.fullmatch(query):
         return redirect(url_for("isbn", isbn=query))
     page = bookinfo.search(query, limit=PAGE_SIZE, **filters())
-    return render_template("home.html", page=page, title=f"Results for “{page.query}”")
+    title = f"Results for “{query}”" if query else "All books"
+    return render_template("home.html", page=page, title=title)
 
 
 @app.get("/book/<int:work_id>")

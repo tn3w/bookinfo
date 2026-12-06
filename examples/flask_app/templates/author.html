@@ -19,7 +19,7 @@
     {% if author.names %}<p class="muted">Also known as {{ author.names | join(', ') }}</p>{% endif %}
     {% if author.bio %}<p>{{ author.bio }}</p>{% endif %}
     {% if author.links %}
-      <p class="muted">{% for link in author.links %}<a href="{{ link.url }}" rel="noopener">{{ link.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+      <p class="muted">{% for link in author.links if link.url.startswith(('http://', 'https://')) %}<a href="{{ link.url }}" rel="noopener">{{ link.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
     {% endif %}
   </div>
 </div>

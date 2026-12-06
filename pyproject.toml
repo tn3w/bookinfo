@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bookinfo"
-version = "0.1.0"
+version = "0.1.1"
 description = "Python client for the free shlf.bid book API: books, authors, series, ISBNs and covers"
 readme = "README.md"
 license = "MIT"
@@ -37,7 +37,7 @@ Issues = "https://github.com/tn3w/bookinfo/issues"
 API = "https://shlf.bid/openapi.json"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff"]
+dev = ["pytest>=8", "pyright", "ruff"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src", "tests", "README.md", "LICENSE"]

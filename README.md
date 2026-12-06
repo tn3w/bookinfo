@@ -61,26 +61,28 @@ Options are typed keyword arguments that differ per endpoint (`SearchOptions`,
 | `author_works(author_id, sort="year")` | `/authors/{id}/works` |
 | `similar(work_id)` / `recommend(work_ids)` | `/similar/{id}` / `/recommend` |
 | `random(**options)` | `/random` |
-| `catalogue(language, /, **options)` | `/catalogue/{language}` |
+| `catalogue(language, **options)` | `/catalogue/{language}` |
 | `tags()` / `languages()` | `/tags` / `/languages` |
 | `cover_url(work_id, language, width)` | `/b/{id}/{language}/{width}.avif` |
 | `photo_url(author_id, width)` | `/a/{id}/{width}.avif` |
 
 ### Paging
 
-`paginate` walks every page of a list endpoint and yields the results one by one:
+`paginate` walks the pages of a list endpoint and yields the results one by one (the
+API serves at most 50 pages):
 
 ```python
-for book in books.paginate(books.author_works, 23919, sort="year"):
+for book in bookinfo.paginate(bookinfo.author_works, 23919, sort="year"):
     print(book.year, book.title)
 ```
 
 ### Errors and rate limits
 
 Failed requests raise `BookInfoError` with `status`, `code` (`invalid_parameter`,
-`not_found`, `rate_limited`, `unavailable`, and `network_error` or `invalid_response` when
-no usable answer arrived; `status` is 0 without a response) and `message`. Rate limited (429) and
-temporarily unavailable (502, 503, 504) answers are retried, honouring `Retry-After`; tune it with
+`not_found`, `rate_limited`, `unavailable`, `http_error`, and `network_error` or
+`invalid_response` when no usable answer arrived; `status` is 0 without a response) and
+`message`. Network failures are not retried. Rate limited (429) and
+temporarily unavailable (502, 503, 504) answers are retried, honouring `Retry-After` (capped at 30 s); tune it with
 `BookInfo(retries=2, timeout=10)`. Moved work ids are followed automatically.
 
 ## Example

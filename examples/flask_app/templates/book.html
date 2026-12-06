@@ -28,7 +28,7 @@
     {% endif %}
 
     {% if book.stats and book.stats.rating %}
-      <p class="muted">★ {{ book.stats.rating }} from {{ book.stats.ratings }} ratings</p>
+      <p class="muted">★ {{ book.stats.rating }}{% if book.stats.ratings %} from {{ book.stats.ratings }} ratings{% endif %}</p>
     {% endif %}
 
     {% if book.description %}<p>{{ book.description.text }}</p>{% endif %}
@@ -60,7 +60,7 @@
     {% endif %}
 
     {% if book.links %}
-      <p class="muted">{% for link in book.links %}<a href="{{ link.url }}" rel="noopener">{{ link.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+      <p class="muted">{% for link in book.links if link.url.startswith(('http://', 'https://')) %}<a href="{{ link.url }}" rel="noopener">{{ link.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
     {% endif %}
   </div>
 </div>

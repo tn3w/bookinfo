@@ -1,5 +1,6 @@
 import sys
 from collections.abc import Callable, Iterable, Iterator
+from functools import cached_property
 from time import sleep
 from typing import Any, Literal, Optional, TypedDict, TypeVar
 from urllib.parse import quote
@@ -50,7 +51,7 @@ class Limit(TypedDict, total=False):
     limit: int
 
 
-class Paging(Limit):
+class Paging(Limit, total=False):
     page: int
 
 
@@ -78,19 +79,24 @@ class SimilarOptions(InLanguage, Limit):
     pass
 
 
-class AuthorWorksOptions(InLanguage, Paging):
+class AuthorWorksOptions(InLanguage, Paging, total=False):
     sort: Literal["popular", "year", "newest", "title"]
 
 
 class BookInfoError(Exception):
     def __init__(self, status: int, code: str, message: str):
-        super().__init__(f"{code}: {message}")
+        super().__init__(status, code, message)
         self.status = status
         self.code = code
         self.message = message
 
+    def __str__(self) -> str:
+        return f"{self.code}: {self.message}"
+
 
 def join(values: Iterable[Any]) -> str:
+    if isinstance(values, str):
+        return values
     return ",".join(map(str, values))
 
 
@@ -107,7 +113,7 @@ def retry_delay(response: httpx.Response, attempt: int) -> float:
         delay = float(response.headers["Retry-After"])
     except (KeyError, ValueError):
         delay = 2**attempt
-    return min(delay, MAX_RETRY_DELAY)
+    return max(0, min(delay, MAX_RETRY_DELAY))
 
 
 class BookInfo:
@@ -120,12 +126,17 @@ class BookInfo:
         transport: Optional[httpx.BaseTransport] = None,
     ):
         self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
         self.retries = retries
-        self.http = httpx.Client(
+        self.transport = transport
+
+    @cached_property
+    def http(self) -> httpx.Client:
+        return httpx.Client(
             base_url=f"{self.base_url}/api/v1",
-            timeout=timeout,
+            timeout=self.timeout,
             follow_redirects=True,
-            transport=transport,
+            transport=self.transport,
         )
 
     def __enter__(self) -> Self:
@@ -154,7 +165,7 @@ class BookInfo:
             raise to_error(response)
         try:
             return build(model, response.json())
-        except ValueError as error:
+        except (ValueError, TypeError, AttributeError) as error:
             raise BookInfoError(
                 response.status_code, "invalid_response", str(error)
             ) from error
