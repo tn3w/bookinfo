@@ -47,8 +47,7 @@ Every method returns a frozen dataclass from `bookinfo.models` (`SearchPage`, `W
 
 Options are typed keyword arguments that differ per endpoint (`SearchOptions`,
 `CatalogueOptions`, ...): `language`, `author`, `tag`, `year_from`, `year_to`, `cover`,
-`sort`, `page` and `limit`. `search` ranks text matches, so it needs a query; browse by
-genre, author or year without one through `catalogue`.
+`sort`, `page` and `limit`.
 
 | Method | Endpoint |
 | --- | --- |
