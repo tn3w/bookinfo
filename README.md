@@ -45,8 +45,10 @@ with BookInfo(timeout=30) as books:
 Every method returns a frozen dataclass from `bookinfo.models` (`SearchPage`, `Work`,
 `Author`, `Series`, ...) with attribute access and full type hints.
 
-Filters are typed keyword arguments (`Options`):
-`language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page` and `limit`.
+Options are typed keyword arguments that differ per endpoint (`SearchOptions`,
+`CatalogueOptions`, ...): `language`, `author`, `tag`, `year_from`, `year_to`, `cover`,
+`sort`, `page` and `limit`. `search` ranks text matches, so it needs a query; browse by
+genre, author or year without one through `catalogue`.
 
 | Method | Endpoint |
 | --- | --- |
@@ -77,7 +79,8 @@ for book in books.paginate(books.author_works, 23919, sort="year"):
 ### Errors and rate limits
 
 Failed requests raise `BookInfoError` with `status`, `code` (`invalid_parameter`,
-`not_found`, `rate_limited`, `unavailable`) and `message`. Rate limited (429) and
+`not_found`, `rate_limited`, `unavailable`, and `network_error` or `invalid_response` when
+no usable answer arrived; `status` is 0 without a response) and `message`. Rate limited (429) and
 temporarily unavailable (502, 503, 504) answers are retried, honouring `Retry-After`; tune it with
 `BookInfo(retries=2, timeout=10)`. Moved work ids are followed automatically.
 

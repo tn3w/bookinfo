@@ -85,6 +85,26 @@ def test_failed_requests_raise_book_info_error(response, status, code):
     assert (raised.value.status, raised.value.code) == (status, code)
 
 
+def test_network_failures_raise_book_info_error():
+    def handler(request):
+        raise httpx.ConnectError("connection refused")
+
+    with pytest.raises(BookInfoError) as raised:
+        make_client(handler).languages()
+
+    assert (raised.value.status, raised.value.code) == (0, "network_error")
+    assert "connection refused" in raised.value.message
+
+
+def test_successful_but_malformed_answers_raise_book_info_error():
+    client = make_client(lambda request: httpx.Response(200, text="<html>captcha"))
+
+    with pytest.raises(BookInfoError) as raised:
+        client.languages()
+
+    assert (raised.value.status, raised.value.code) == (200, "invalid_response")
+
+
 def test_moved_work_ids_are_followed():
     def handler(request):
         if request.url.path == "/api/v1/works/1":
@@ -197,7 +217,9 @@ def test_every_method_has_a_module_level_function():
     methods = {
         name
         for name, value in vars(BookInfo).items()
-        if callable(value) and not name.startswith(("_", "get", "close"))
+        if callable(value)
+        and name not in {"get", "send", "close"}
+        and not name.startswith("_")
     }
 
     assert all(callable(getattr(bookinfo, name)) for name in methods)

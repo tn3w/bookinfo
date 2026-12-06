@@ -60,6 +60,8 @@ def search():
     query = request.args.get("q", "").strip()
     if ISBN_PATTERN.fullmatch(query):
         return redirect(url_for("isbn", isbn=query))
+    if not query:
+        return redirect(url_for("home", **filters()))
     page = bookinfo.search(query, limit=PAGE_SIZE, **filters())
     return render_template("home.html", page=page, title=f"Results for “{page.query}”")
 
