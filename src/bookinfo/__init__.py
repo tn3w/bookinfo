@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterable, Iterator
 from time import sleep
-from typing import Any, Literal, TypedDict, Unpack
+from typing import Any, Literal, Self, TypedDict, Unpack
 from urllib.parse import quote
 
 import httpx
@@ -64,7 +64,7 @@ class BookInfo:
             base_url=f"{self.base_url}/api/v1", timeout=timeout, follow_redirects=True
         )
 
-    def __enter__(self) -> "BookInfo":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exception: object) -> None:
