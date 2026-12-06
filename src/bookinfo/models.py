@@ -1,4 +1,22 @@
-from typing import Literal, NotRequired, TypedDict
+import sys
+from typing import Literal, Union
+
+if sys.version_info >= (3, 11):
+    from typing import NotRequired, TypedDict
+else:
+    from typing_extensions import NotRequired, TypedDict
+
+
+class Options(TypedDict, total=False):
+    language: str
+    author: int
+    tag: str
+    year_from: int
+    year_to: int
+    cover: bool
+    sort: Literal["popular", "year", "newest", "title"]
+    page: int
+    limit: int
 
 
 class AuthorReference(TypedDict):
@@ -88,7 +106,7 @@ class Work(WorkSummary):
     titles: NotRequired[list[Text]]
     original_title: NotRequired[str]
     original_language: NotRequired[str]
-    first_published: NotRequired[int | str]
+    first_published: NotRequired[Union[int, str]]
     tags: NotRequired[list[Tag]]
     series: NotRequired[WorkSeries]
     stats: NotRequired[Stats]

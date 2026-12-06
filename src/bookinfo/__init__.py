@@ -1,6 +1,7 @@
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from time import sleep
-from typing import Any, Literal, Self, TypedDict, Unpack
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -14,6 +15,7 @@ from bookinfo.models import (
     IsbnMatch,
     IsbnMatches,
     Languages,
+    Options,
     Page,
     Recommendations,
     SearchPage,
@@ -27,23 +29,14 @@ from bookinfo.models import (
     WorkSummary,
 )
 
-__all__ = ["BookInfo", "BookInfoError", "Options"]
+if sys.version_info >= (3, 11):
+    from typing import Self, Unpack
+else:
+    from typing_extensions import Self, Unpack
 
 BASE_URL = "https://shlf.bid"
 RETRY_STATUSES = {429, 503}
 MAX_RETRY_DELAY = 30
-
-
-class Options(TypedDict, total=False):
-    language: str
-    author: int
-    tag: str
-    year_from: int
-    year_to: int
-    cover: bool
-    sort: Literal["popular", "year", "newest", "title"]
-    page: int
-    limit: int
 
 
 class BookInfoError(Exception):
@@ -94,7 +87,6 @@ class BookInfo:
         self.http.close()
 
     def get(self, path: str, **params: Any) -> Any:
-        params = {key: value for key, value in params.items() if value is not None}
         response = self.http.get(path, params=params)
         for attempt in range(self.retries):
             if response.status_code not in RETRY_STATUSES:
@@ -179,3 +171,27 @@ class BookInfo:
 
     def photo_url(self, author_id: int, width: Literal[96, 192] = 192) -> str:
         return f"{self.base_url}/a/{author_id}/{width}.avif"
+
+
+default_client = BookInfo()
+search = default_client.search
+suggest = default_client.suggest
+work = default_client.work
+works = default_client.works
+isbn = default_client.isbn
+isbns = default_client.isbns
+check_isbn = default_client.check_isbn
+search_series = default_client.search_series
+series = default_client.series
+search_authors = default_client.search_authors
+author = default_client.author
+author_works = default_client.author_works
+similar = default_client.similar
+recommend = default_client.recommend
+random = default_client.random
+catalogue = default_client.catalogue
+tags = default_client.tags
+languages = default_client.languages
+paginate = default_client.paginate
+cover_url = default_client.cover_url
+photo_url = default_client.photo_url

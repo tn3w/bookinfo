@@ -14,29 +14,39 @@ Open Library, Wikidata and national libraries. No API key, no sign-up.
 pip install bookinfo
 ```
 
-Requires Python 3.11+. The only dependency is [httpx](https://www.python-httpx.org).
+Requires Python 3.9+. The only dependency is [httpx](https://www.python-httpx.org)
+(plus `typing_extensions` on Python older than 3.11).
 
 ## Usage
 
 ```python
+import bookinfo
+
+print(bookinfo.isbn("978-0-7475-3269-9")["book"]["title"])
+print(bookinfo.search("dune", tag="fantasy")["results"][0]["title"])
+```
+
+Every endpoint is available as a module-level function that shares one connection pool.
+Create your own `BookInfo` for custom timeouts, retries or a different base URL:
+
+```python
 from bookinfo import BookInfo
 
-with BookInfo() as books:
+with BookInfo(timeout=30) as books:
     hits = books.search("foundation", year_to=1960, limit=5)
     print([book["title"] for book in hits["results"]])
 
     book = books.work(82563)
     print(book["title"], book["series"]["name"], book["tags"])
 
-    print(books.isbn("978-0-7475-3269-9")["book"]["title"])
     print(books.recommend([82563, 27482])["results"])
 ```
 
 Every method returns the decoded JSON of its endpoint as a `TypedDict` from
 `bookinfo.models` (`SearchPage`, `Work`, `Author`, `Series`, ...), so editors and type
 checkers know every field. Fields the API leaves out when empty are `NotRequired`; use
-`.get()` for them. Filters are typed keyword arguments (`Options`): `language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page`
-and `limit`.
+`.get()` for them. Filters are typed keyword arguments (`Options`):
+`language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page` and `limit`.
 
 | Method | Endpoint |
 | --- | --- |

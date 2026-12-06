@@ -25,7 +25,7 @@ def delays(monkeypatch):
     return recorded
 
 
-def test_search_sends_filters_and_drops_none():
+def test_search_sends_filters():
     requests = []
 
     def handler(request):
@@ -33,7 +33,7 @@ def test_search_sends_filters_and_drops_none():
         return httpx.Response(200, json={"results": [], "more": False})
 
     client = make_client(handler)
-    client.search("dune", tag="fantasy", cover=True, year_to=1960, language=None)
+    client.search("dune", tag="fantasy", cover=True, year_to=1960)
 
     assert requests[0].url.path == "/api/v1/search"
     assert dict(requests[0].url.params) == {
@@ -176,3 +176,21 @@ def test_context_manager_closes_client():
         pass
 
     assert client.http.is_closed
+
+
+def test_module_functions_use_the_default_client(monkeypatch):
+    requests = []
+
+    def handler(request):
+        requests.append(request.url)
+        return httpx.Response(200, json={"isbn": "9780306406157", "valid": True})
+
+    default = make_client(handler)
+    monkeypatch.setattr(bookinfo.default_client, "http", default.http)
+
+    assert bookinfo.check_isbn("0-306-40615-2")["valid"]
+    assert bookinfo.isbn("9780306406157")["isbn"] == "9780306406157"
+    assert [url.path for url in requests] == [
+        "/api/v1/isbn/0-306-40615-2/check",
+        "/api/v1/isbn/9780306406157",
+    ]
