@@ -5,13 +5,33 @@ from urllib.parse import quote
 
 import httpx
 
+from bookinfo.models import (
+    Author,
+    AuthorHits,
+    AuthorWorksPage,
+    CataloguePage,
+    IsbnCheck,
+    IsbnMatch,
+    IsbnMatches,
+    Languages,
+    Page,
+    Recommendations,
+    SearchPage,
+    Series,
+    SeriesHits,
+    Similar,
+    Suggestions,
+    Tags,
+    Work,
+    Works,
+    WorkSummary,
+)
+
 __all__ = ["BookInfo", "BookInfoError", "Options"]
 
 BASE_URL = "https://shlf.bid"
 RETRY_STATUSES = {429, 503}
 MAX_RETRY_DELAY = 30
-
-Json = dict[str, Any]
 
 
 class Options(TypedDict, total=False):
@@ -73,75 +93,77 @@ class BookInfo:
     def close(self) -> None:
         self.http.close()
 
-    def get(self, path: str, **params: Any) -> Json:
+    def get(self, path: str, **params: Any) -> Any:
         params = {key: value for key, value in params.items() if value is not None}
-        for attempt in range(self.retries + 1):
-            response = self.http.get(path, params=params)
+        response = self.http.get(path, params=params)
+        for attempt in range(self.retries):
             if response.status_code not in RETRY_STATUSES:
                 break
-            if attempt < self.retries:
-                sleep(retry_delay(response, attempt))
+            sleep(retry_delay(response, attempt))
+            response = self.http.get(path, params=params)
         if response.is_error:
             raise to_error(response)
         return response.json()
 
-    def search(self, q: str, **options: Unpack[Options]) -> Json:
+    def search(self, q: str, **options: Unpack[Options]) -> SearchPage:
         return self.get("/search", q=q, **options)
 
-    def suggest(self, q: str) -> Json:
+    def suggest(self, q: str) -> Suggestions:
         return self.get("/suggest", q=q)
 
-    def work(self, work_id: int, **options: Unpack[Options]) -> Json:
+    def work(self, work_id: int, **options: Unpack[Options]) -> Work:
         return self.get(f"/works/{work_id}", **options)
 
-    def works(self, work_ids: Iterable[int], **options: Unpack[Options]) -> Json:
+    def works(self, work_ids: Iterable[int], **options: Unpack[Options]) -> Works:
         return self.get("/works", ids=join(work_ids), **options)
 
-    def isbn(self, isbn: str) -> Json:
+    def isbn(self, isbn: str) -> IsbnMatch:
         return self.get(f"/isbn/{quote(isbn, safe='')}")
 
-    def isbns(self, isbns: Iterable[str]) -> Json:
+    def isbns(self, isbns: Iterable[str]) -> IsbnMatches:
         return self.get("/isbn", isbns=join(isbns))
 
-    def check_isbn(self, isbn: str) -> Json:
+    def check_isbn(self, isbn: str) -> IsbnCheck:
         return self.get(f"/isbn/{quote(isbn, safe='')}/check")
 
-    def search_series(self, q: str, **options: Unpack[Options]) -> Json:
+    def search_series(self, q: str, **options: Unpack[Options]) -> SeriesHits:
         return self.get("/series", q=q, **options)
 
-    def series(self, series_id: int, **options: Unpack[Options]) -> Json:
+    def series(self, series_id: int, **options: Unpack[Options]) -> Series:
         return self.get(f"/series/{series_id}", **options)
 
-    def search_authors(self, q: str, **options: Unpack[Options]) -> Json:
+    def search_authors(self, q: str, **options: Unpack[Options]) -> AuthorHits:
         return self.get("/authors", q=q, **options)
 
-    def author(self, author_id: int, **options: Unpack[Options]) -> Json:
+    def author(self, author_id: int, **options: Unpack[Options]) -> Author:
         return self.get(f"/authors/{author_id}", **options)
 
-    def author_works(self, author_id: int, **options: Unpack[Options]) -> Json:
+    def author_works(self, author_id: int, **options: Unpack[Options]) -> AuthorWorksPage:
         return self.get(f"/authors/{author_id}/works", **options)
 
-    def similar(self, work_id: int, **options: Unpack[Options]) -> Json:
+    def similar(self, work_id: int, **options: Unpack[Options]) -> Similar:
         return self.get(f"/similar/{work_id}", **options)
 
-    def recommend(self, work_ids: Iterable[int], **options: Unpack[Options]) -> Json:
+    def recommend(
+        self, work_ids: Iterable[int], **options: Unpack[Options]
+    ) -> Recommendations:
         return self.get("/recommend", ids=join(work_ids), **options)
 
-    def random(self, **options: Unpack[Options]) -> Json:
+    def random(self, **options: Unpack[Options]) -> WorkSummary:
         return self.get("/random", **options)
 
-    def catalogue(self, language: str, **options: Unpack[Options]) -> Json:
+    def catalogue(self, language: str, /, **options: Unpack[Options]) -> CataloguePage:
         return self.get(f"/catalogue/{quote(language, safe='')}", **options)
 
-    def tags(self, **options: Unpack[Options]) -> Json:
+    def tags(self, **options: Unpack[Options]) -> Tags:
         return self.get("/tags", **options)
 
-    def languages(self) -> Json:
+    def languages(self) -> Languages:
         return self.get("/languages")
 
     def paginate(
-        self, method: Callable[..., Json], *args: Any, **options: Any
-    ) -> Iterator[Json]:
+        self, method: Callable[..., Page], *args: Any, **options: Any
+    ) -> Iterator[WorkSummary]:
         page = options.pop("page", 1)
         while True:
             data = method(*args, page=page, **options)

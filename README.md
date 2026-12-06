@@ -32,9 +32,10 @@ with BookInfo() as books:
     print(books.recommend([82563, 27482])["results"])
 ```
 
-Every method returns the decoded JSON of the matching endpoint, so the
-[API reference](https://shlf.bid/openapi.json) is the schema. Filters are keyword
-arguments: `language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page`
+Every method returns the decoded JSON of its endpoint as a `TypedDict` from
+`bookinfo.models` (`SearchPage`, `Work`, `Author`, `Series`, ...), so editors and type
+checkers know every field. Fields the API leaves out when empty are `NotRequired`; use
+`.get()` for them. Filters are typed keyword arguments (`Options`): `language`, `author`, `tag`, `year_from`, `year_to`, `cover`, `sort`, `page`
 and `limit`.
 
 | Method | Endpoint |
@@ -49,7 +50,7 @@ and `limit`.
 | `author_works(author_id, sort="year")` | `/authors/{id}/works` |
 | `similar(work_id)` / `recommend(work_ids)` | `/similar/{id}` / `/recommend` |
 | `random(**options)` | `/random` |
-| `catalogue(language, **options)` | `/catalogue/{language}` |
+| `catalogue(language, /, **options)` | `/catalogue/{language}` |
 | `tags()` / `languages()` | `/tags` / `/languages` |
 | `cover_url(work_id, language, width)` | `/b/{id}/{language}/{width}.avif` |
 | `photo_url(author_id, width)` | `/a/{id}/{width}.avif` |
