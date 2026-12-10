@@ -31,6 +31,6 @@
     <a href="{{ url_for('author', author_id=author.id, sort=sort) }}">{{ sort }}</a>{{ ' · ' if not loop.last }}
   {% endfor %}
 </p>
-<ul class="grid">{% for book in page.results %}{{ book_card(book) }}{% endfor %}</ul>
+<ul class="grid">{% for book in page %}{{ book_card(book) }}{% endfor %}</ul>
 {{ pager(page) }}
 {% endblock %}

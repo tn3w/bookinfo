@@ -1,10 +1,20 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
-from typing import Any, Literal, Optional, TypeVar, Union, get_args, get_origin
+from typing import Any, Generic, Literal, Optional, TypeVar, Union, get_args, get_origin
 
 T = TypeVar("T")
 model = dataclass(frozen=True)
+
+
+class Results(Generic[T]):
+    results: list[T]
+
+    def __iter__(self) -> Iterator[T]:
+        return iter(self.results)
+
+    def __len__(self) -> int:
+        return len(self.results)
 
 
 @model
@@ -122,7 +132,7 @@ class Work(WorkSummary):
 
 
 @model
-class Page:
+class Page(Results[WorkSummary]):
     page: int
     limit: int
     more: bool
@@ -163,19 +173,19 @@ class Suggestions:
 
 
 @model
-class Works:
+class Works(Results[WorkSummary]):
     results: list[WorkSummary]
     missing: Optional[list[int]]
 
 
 @model
-class Similar:
+class Similar(Results[WorkSummary]):
     work: int
     results: list[WorkSummary]
 
 
 @model
-class Recommendations:
+class Recommendations(Results[WorkSummary]):
     seeds: list[int]
     results: list[WorkSummary]
 
@@ -190,7 +200,7 @@ class IsbnMatch:
 
 
 @model
-class IsbnMatches:
+class IsbnMatches(Results[IsbnMatch]):
     results: list[IsbnMatch]
     missing: Optional[list[str]]
     invalid: Optional[list[str]]
@@ -214,7 +224,7 @@ class SeriesHit:
 
 
 @model
-class SeriesHits:
+class SeriesHits(Results[SeriesHit]):
     query: Optional[str]
     results: list[SeriesHit]
 
@@ -245,7 +255,7 @@ class AuthorHit:
 
 
 @model
-class AuthorHits:
+class AuthorHits(Results[AuthorHit]):
     query: Optional[str]
     results: list[AuthorHit]
 
@@ -296,29 +306,25 @@ class Languages:
     languages: list[Language]
 
 
-def keep(value: Any) -> Any:
-    return value
-
-
 @cache
 def converter(hint: Any) -> Callable[[Any], Any]:
     arguments = [argument for argument in get_args(hint) if argument is not type(None)]
+
     if isinstance(hint, type) and is_dataclass(hint):
         steps = [(field.name, converter(field.type)) for field in fields(hint)]
 
-        def convert_object(value: Any) -> Any:
+        def build(value: Any) -> Any:
             if value is None:
                 return None
-            return hint(
-                *[
-                    value.get(name) if convert is keep else convert(value.get(name))
-                    for name, convert in steps
-                ]
-            )
+            return hint(*[step(value.get(name)) for name, step in steps])
 
-        return convert_object
+        return build
+
     if get_origin(hint) is Union and len(arguments) == 1:
         return converter(arguments[0])
-    if get_origin(hint) is list and (convert_item := converter(arguments[0])) is not keep:
-        return lambda value: None if value is None else [convert_item(i) for i in value]
-    return keep
+
+    if get_origin(hint) is list:
+        item = converter(arguments[0])
+        return lambda value: None if value is None else [item(entry) for entry in value]
+
+    return lambda value: value

@@ -70,7 +70,7 @@ def search():
 def book(work_id):
     work = bookinfo.work(work_id, **filters())
     similar = bookinfo.similar(work.id, language=work.language, limit=6)
-    return render_template("book.html", book=work, similar=similar.results)
+    return render_template("book.html", book=work, similar=similar)
 
 
 @app.get("/isbn/<isbn>")

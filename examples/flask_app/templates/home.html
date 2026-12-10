@@ -22,7 +22,7 @@
 </form>
 <h2>{{ title }}</h2>
 {% if page.results %}
-  <ul class="grid">{% for book in page.results %}{{ book_card(book) }}{% endfor %}</ul>
+  <ul class="grid">{% for book in page %}{{ book_card(book) }}{% endfor %}</ul>
   {{ pager(page) }}
 {% else %}
   <p class="muted">Nothing found.</p>

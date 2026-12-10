@@ -1,11 +1,13 @@
-import sys
-from collections.abc import Callable, Iterable, Iterator
-from functools import cached_property
-from time import sleep
-from typing import Any, Literal, Optional, TypedDict, TypeVar
-from urllib.parse import quote
+from __future__ import annotations
 
-import httpx
+import json
+from collections.abc import Callable, Iterable, Iterator
+from http.client import HTTPException
+from time import sleep
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, TypeVar
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
 
 from bookinfo.models import (
     Author,
@@ -30,40 +32,39 @@ from bookinfo.models import (
     converter,
 )
 
-if sys.version_info >= (3, 11):
-    from typing import Self, Unpack
-else:
-    from typing_extensions import Self, Unpack
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 __all__ = ["BookInfo", "BookInfoError", "__version__"]
 
 BASE_URL = "https://shlf.bid"
-RETRY_STATUSES = {429, 502, 503, 504}
-MAX_PAGE = 50
+HEADERS = {"User-Agent": f"bookinfo/{__version__}", "Accept": "application/json"}
+RETRY_STATUSES = {0, 429, 502, 503, 504}
 MAX_RETRY_DELAY = 30
+MAX_PAGE = 50
 
 T = TypeVar("T")
 
 
 class InLanguage(TypedDict, total=False):
-    language: str
+    language: str | None
 
 
 class Limit(TypedDict, total=False):
-    limit: int
+    limit: int | None
 
 
 class Paging(Limit, total=False):
-    page: int
+    page: int | None
 
 
 class Filters(TypedDict, total=False):
-    author: int
-    tag: str
-    year_from: int
-    year_to: int
-    cover: bool
+    author: int | None
+    tag: str | None
+    year_from: int | None
+    year_to: int | None
+    cover: bool | None
 
 
 class SearchOptions(InLanguage, Filters, Paging):
@@ -83,103 +84,89 @@ class SimilarOptions(InLanguage, Limit):
 
 
 class AuthorWorksOptions(InLanguage, Paging, total=False):
-    sort: Literal["popular", "year", "newest", "title"]
+    sort: Literal["popular", "year", "newest", "title"] | None
 
 
 class BookInfoError(Exception):
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(status, code, message)
+    def __init__(
+        self, status: int, code: str, message: str, retry_after: float | None = None
+    ):
+        super().__init__(status, code, message, retry_after)
         self.status = status
         self.code = code
         self.message = message
+        self.retry_after = retry_after
 
     def __str__(self) -> str:
         return f"{self.code}: {self.message}"
 
 
-def _join(values: Iterable[Any]) -> str:
-    if isinstance(values, str):
-        return values
-    return ",".join(map(str, values))
+def _encode(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, Iterable) and not isinstance(value, str):
+        return ",".join(map(str, value))
+    return str(value)
 
 
-def _to_error(response: httpx.Response) -> BookInfoError:
+def _seconds(value: str) -> float | None:
     try:
-        error = response.json()["error"]
-        return BookInfoError(response.status_code, error["code"], error["message"])
-    except (ValueError, KeyError, TypeError):
-        return BookInfoError(response.status_code, "http_error", response.reason_phrase)
+        return max(0, min(float(value), MAX_RETRY_DELAY))
+    except ValueError:
+        return None
 
 
-def _retry_delay(response: httpx.Response, attempt: int) -> float:
+def _http_error(error: HTTPError) -> BookInfoError:
+    retry_after = _seconds(error.headers.get("Retry-After", ""))
     try:
-        delay = float(response.headers["Retry-After"])
-    except (KeyError, ValueError):
-        delay = 2**attempt
-    return max(0, min(delay, MAX_RETRY_DELAY))
+        body = json.load(error)["error"]
+        return BookInfoError(error.code, body["code"], body["message"], retry_after)
+    except (OSError, ValueError, KeyError, TypeError):
+        return BookInfoError(error.code, "http_error", error.reason, retry_after)
+
+
+def _download(url: str, timeout: float) -> bytes:
+    try:
+        with urlopen(Request(url, headers=HEADERS), timeout=timeout) as response:
+            return response.read()
+    except HTTPError as error:
+        raise _http_error(error) from error
+    except (OSError, HTTPException) as error:
+        raise BookInfoError(0, "network_error", str(error) or repr(error)) from error
+
+
+def _parse(model: type[T], body: bytes) -> T:
+    try:
+        return converter(model)(json.loads(body))
+    except (ValueError, TypeError, AttributeError) as error:
+        raise BookInfoError(200, "invalid_response", str(error)) from error
 
 
 class BookInfo:
     def __init__(
-        self,
-        base_url: str = BASE_URL,
-        *,
-        timeout: float = 10,
-        retries: int = 2,
-        transport: Optional[httpx.BaseTransport] = None,
+        self, base_url: str = BASE_URL, *, timeout: float = 10, retries: int = 2
     ):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.retries = retries
-        self.transport = transport
-
-    @cached_property
-    def http(self) -> httpx.Client:
-        return httpx.Client(
-            base_url=f"{self.base_url}/api/v1",
-            timeout=self.timeout,
-            follow_redirects=True,
-            headers={"User-Agent": f"bookinfo/{__version__}"},
-            transport=self.transport,
-        )
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *exception: object) -> None:
-        self.close()
-
-    def close(self) -> None:
-        self.http.close()
-
-    def _fetch(self, path: str, params: dict[str, Any]) -> httpx.Response:
-        attempt = 0
-        while True:
-            try:
-                response = self.http.get(path, params=params)
-            except httpx.RequestError as error:
-                transient = isinstance(error, httpx.TransportError)
-                if attempt >= self.retries or not transient:
-                    message = str(error) or repr(error)
-                    raise BookInfoError(0, "network_error", message) from error
-                delay = 2**attempt
-            else:
-                if response.status_code not in RETRY_STATUSES or attempt >= self.retries:
-                    return response
-                delay = _retry_delay(response, attempt)
-            sleep(delay)
-            attempt += 1
 
     def _get(self, model: type[T], path: str, **params: Any) -> T:
-        response = self._fetch(path, params)
-        if response.is_error:
-            raise _to_error(response)
-        try:
-            return converter(model)(response.json())
-        except (ValueError, TypeError, AttributeError) as error:
-            raise BookInfoError(
-                response.status_code, "invalid_response", str(error)
-            ) from error
+        query = {
+            key: _encode(value) for key, value in params.items() if value is not None
+        }
+        url = f"{self.base_url}/api/v1{path}"
+        if query:
+            url += f"?{urlencode(query)}"
+
+        for attempt in range(self.retries):
+            try:
+                return _parse(model, _download(url, self.timeout))
+            except BookInfoError as error:
+                if error.status not in RETRY_STATUSES:
+                    raise
+                sleep(2**attempt if error.retry_after is None else error.retry_after)
+
+        return _parse(model, _download(url, self.timeout))
 
     def search(self, q: str, **options: Unpack[SearchOptions]) -> SearchPage:
         return self._get(SearchPage, "/search", q=q, **options)
@@ -191,13 +178,13 @@ class BookInfo:
         return self._get(Work, f"/works/{work_id}", **options)
 
     def works(self, work_ids: Iterable[int], **options: Unpack[InLanguage]) -> Works:
-        return self._get(Works, "/works", ids=_join(work_ids), **options)
+        return self._get(Works, "/works", ids=work_ids, **options)
 
     def isbn(self, isbn: str) -> IsbnMatch:
         return self._get(IsbnMatch, f"/isbn/{quote(isbn, safe='')}")
 
     def isbns(self, isbns: Iterable[str]) -> IsbnMatches:
-        return self._get(IsbnMatches, "/isbn", isbns=_join(isbns))
+        return self._get(IsbnMatches, "/isbn", isbns=isbns)
 
     def check_isbn(self, isbn: str) -> IsbnCheck:
         return self._get(IsbnCheck, f"/isbn/{quote(isbn, safe='')}/check")
@@ -225,7 +212,7 @@ class BookInfo:
     def recommend(
         self, work_ids: Iterable[int], **options: Unpack[SimilarOptions]
     ) -> Recommendations:
-        return self._get(Recommendations, "/recommend", ids=_join(work_ids), **options)
+        return self._get(Recommendations, "/recommend", ids=work_ids, **options)
 
     def random(self, **options: Unpack[RandomOptions]) -> WorkSummary:
         return self._get(WorkSummary, "/random", **options)
@@ -233,9 +220,8 @@ class BookInfo:
     def catalogue(
         self, language: str, **options: Unpack[CatalogueOptions]
     ) -> CataloguePage:
-        return self._get(
-            CataloguePage, f"/catalogue/{quote(language, safe='')}", **options
-        )
+        path = f"/catalogue/{quote(language, safe='')}"
+        return self._get(CataloguePage, path, **options)
 
     def tags(self, **options: Unpack[InLanguage]) -> Tags:
         return self._get(Tags, "/tags", **options)
@@ -246,11 +232,11 @@ class BookInfo:
     def paginate(
         self, method: Callable[..., Page], *args: Any, **options: Any
     ) -> Iterator[WorkSummary]:
-        page = options.pop("page", 1)
+        page = options.pop("page", None) or 1
         while True:
             data = method(*args, page=page, **options)
-            yield from data.results
-            if not data.more or page == MAX_PAGE:
+            yield from data
+            if not data.more or page >= MAX_PAGE:
                 return
             page += 1
 

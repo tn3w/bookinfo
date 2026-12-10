@@ -1,116 +1,139 @@
 # bookinfo
 
-[![CI](https://github.com/tn3w/bookinfo/actions/workflows/ci.yml/badge.svg)](https://github.com/tn3w/bookinfo/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/bookinfo)](https://pypi.org/project/bookinfo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Python client for the free [shlf.bid](https://shlf.bid) book API: millions of books and
-authors with series, ISBNs, editions, descriptions, tags, covers and similar books from
-Open Library, Wikidata and national libraries. No API key, no sign-up.
-
-## Install
+Look up books from Python: millions of books and authors with series, ISBNs, editions,
+descriptions, tags, covers and similar books. Free, no API key, no sign-up.
 
 ```sh
 pip install bookinfo
 ```
 
-Requires Python 3.9+. The only dependency is [httpx](https://www.python-httpx.org)
-(plus `typing_extensions` on Python older than 3.11).
-
-## Usage
+## Quick start
 
 ```python
 import bookinfo
 
-print(bookinfo.isbn("978-0-7475-3269-9").book.title)
-print(bookinfo.search("dune", tag="fantasy").results[0].title)
+match = bookinfo.isbn("978-0-7475-3269-9")
+match.book.title  # "Harry Potter and the Philosopher's Stone"
+match.book.authors[0].name  # "J. K. Rowling"
+
+for book in bookinfo.search("dune", limit=3):
+    print(book.year, book.title)
 ```
 
-Every endpoint is available as a module-level function that shares one connection pool.
-Create your own `BookInfo` for custom timeouts, retries or a different base URL:
+## Books
+
+```python
+work = bookinfo.work(82563)  # full details of one book
+work.series  # WorkSeries(name="Harry Potter", position=1, next=82537, ...)
+work.stats.rating  # 4.2
+work.description.text  # blurb in the book's language
+work.editions[0].isbn  # every known edition with ISBN, publisher, year
+
+bookinfo.work(82563, language="de").title  # "Harry Potter und der Stein der Weisen"
+bookinfo.works([82563, 82537])  # several books at once
+
+bookinfo.similar(82563, limit=5)  # books like this one
+bookinfo.recommend([82563, 27482])  # books like all of these
+bookinfo.random(tag="fantasy", cover=True)  # a random book matching the filters
+```
+
+## Search and browse
+
+```python
+page = bookinfo.search("dune", tag="science-fiction", year_to=1970, page=2)
+page.more  # True if there is a next page
+
+bookinfo.suggest("tolk")  # autocomplete: matching authors and books
+bookinfo.catalogue("de", tag="fantasy")  # most read books in a language
+bookinfo.tags()  # all tags with book counts
+bookinfo.languages()  # all languages with book counts
+
+for book in bookinfo.paginate(bookinfo.search, "dune"):  # every page, up to 50
+    print(book.title)
+```
+
+Search filters: `language`, `author` (author id), `tag` (slug from `tags()`),
+`year_from`, `year_to`, `cover` (only books with a cover), `page` and `limit`. Options
+set to `None` are ignored, so optional filters can be passed straight through.
+
+## Authors and series
+
+```python
+hit = bookinfo.search_authors("tolkien").results[0]
+author = bookinfo.author(hit.id)  # bio, life dates, photos, awards, links
+bookinfo.author_works(hit.id, sort="year")  # sort: popular, year, newest, title
+
+hit = bookinfo.search_series("discworld").results[0]
+for volume in bookinfo.series(hit.id).works:
+    print(volume.position, volume.title)  # 1 The Colour of Magic, ...
+```
+
+## ISBNs
+
+```python
+bookinfo.isbn("0747532699").work  # 82563, ISBN-10 or ISBN-13, dashes allowed
+bookinfo.isbns(["9780747532699", "123"]).invalid  # ["123"], many at once
+
+check = bookinfo.check_isbn("0-306-40615-2")  # validate and convert any ISBN
+check.valid, check.isbn13  # True, "9780306406157"
+```
+
+## Images
+
+```python
+bookinfo.cover_url(82563, "en", width=640)  # widths 160, 320, 640 (AVIF)
+bookinfo.photo_url(23919, width=96)  # widths 96, 192 (AVIF)
+```
+
+## Results
+
+Every function returns a frozen dataclass from `bookinfo.models` with full type hints.
+Fields the API doesn't know are `None`. Lists of results can be iterated directly or
+read from `.results`:
+
+```python
+page = bookinfo.search("dune")
+titles = [book.title for book in page]  # same as page.results
+```
+
+## Errors
+
+Every failure raises `BookInfoError`:
+
+```python
+from bookinfo import BookInfoError
+
+try:
+    bookinfo.isbn("0000000000")
+except BookInfoError as error:
+    error.status  # 404 (0 when the server could not be reached)
+    error.code  # "not_found"
+    error.message  # readable explanation
+```
+
+Codes: `not_found`, `invalid_parameter`, `rate_limited`, `unavailable`, `http_error`,
+`invalid_response` and `network_error`.
+
+Rate limits, temporary outages and network failures are retried automatically with
+backoff. To change timeout or retries, create your own client with the same functions:
 
 ```python
 from bookinfo import BookInfo
 
-with BookInfo(timeout=30) as books:
-    hits = books.search("foundation", year_to=1960, limit=5)
-    print([book.title for book in hits.results])
-
-    book = books.work(82563)
-    print(book.title, book.series.name, book.tags)
-
-    print(books.recommend([82563, 27482]).results)
+books = BookInfo(timeout=30, retries=5)
+books.search("foundation")
 ```
 
-Every method returns a frozen dataclass from `bookinfo.models` (`SearchPage`, `Work`,
-`Author`, `Series`, ...) with attribute access and full type hints.
+## Example app
 
-Options are typed keyword arguments that differ per endpoint (`SearchOptions`,
-`CatalogueOptions`, ...): `language`, `author`, `tag`, `year_from`, `year_to`, `cover`,
-`sort`, `page` and `limit`.
-
-| Method | Endpoint |
-| --- | --- |
-| `search(q, **options)` | `/search` |
-| `suggest(q)` | `/suggest` |
-| `work(work_id)` / `works(work_ids)` | `/works/{id}` / `/works?ids=` |
-| `isbn(isbn)` / `isbns(isbns)` | `/isbn/{isbn}` / `/isbn?isbns=` |
-| `check_isbn(isbn)` | `/isbn/{isbn}/check` |
-| `search_series(q)` / `series(series_id)` | `/series` / `/series/{id}` |
-| `search_authors(q)` / `author(author_id)` | `/authors` / `/authors/{id}` |
-| `author_works(author_id, sort="year")` | `/authors/{id}/works` |
-| `similar(work_id)` / `recommend(work_ids)` | `/similar/{id}` / `/recommend` |
-| `random(**options)` | `/random` |
-| `catalogue(language, **options)` | `/catalogue/{language}` |
-| `tags()` / `languages()` | `/tags` / `/languages` |
-| `cover_url(work_id, language, width)` | `/b/{id}/{language}/{width}.avif` |
-| `photo_url(author_id, width)` | `/a/{id}/{width}.avif` |
-
-### Paging
-
-`paginate` walks the pages of a list endpoint and yields the results one by one (the
-API serves at most 50 pages):
-
-```python
-for book in bookinfo.paginate(bookinfo.author_works, 23919, sort="year"):
-    print(book.year, book.title)
-```
-
-### Errors, retries and rate limits
-
-Every failure raises `BookInfoError` with `status`, `code` and `message`. Codes:
-`invalid_parameter`, `not_found`, `rate_limited`, `unavailable`, `http_error`, and
-`network_error` or `invalid_response` when no usable answer arrived (`status` is 0
-without a response).
-
-Requests are idempotent GETs, so rate limited (429) and temporarily unavailable
-(502, 503, 504) answers and dropped connections are retried with backoff, honouring
-`Retry-After` (capped at 30 s). Tune it with `BookInfo(retries=2, timeout=10)`; the API
-is rate limited per IP. Moved work ids are followed automatically.
-
-A `BookInfo` keeps connections alive and is safe to share between threads; the
-module-level functions use one shared instance. Proxy and CA environment variables
-(`HTTPS_PROXY`, `SSL_CERT_FILE`) are honoured.
-
-## Example
-
-[examples/flask_app](examples/flask_app) is a small book browser built with Flask: search
-with filters, book pages with series navigation, editions and similar books, authors,
-series, ISBN lookup and a random book.
+[examples/flask_app](examples/flask_app) is a small book browser built with Flask:
 
 ```sh
 uv run --with flask flask --app examples/flask_app/app run
 ```
-
-## Development
-
-```sh
-uv run pytest
-```
-
-Releases are published to PyPI from GitHub Actions through
-[trusted publishing](https://docs.pypi.org/trusted-publishers/): create a GitHub release
-and the `publish.yml` workflow does the rest.
 
 ## License
 
