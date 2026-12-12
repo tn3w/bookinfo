@@ -39,6 +39,11 @@ They retry rate limits and outages, and report failures with a status, a code an
 message. The API works without a client too: [shlf.bid/api](https://shlf.bid/api),
 [reference](https://shlf.bid/docs).
 
+## Other languages
+
+Wrote a client for another language? [Open an issue](https://github.com/tn3w/bookinfo/issues/new?title=New%20client) with a link to it, so it can
+be added as an official client here and on [shlf.bid/api](https://shlf.bid/api#clients).
+
 ## Development
 
 Each package stands alone and is tested with the usual command of its language. Set
