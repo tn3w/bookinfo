@@ -4,24 +4,29 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  python-build:
+    if: startsWith(github.ref_name, 'packages/python/v')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    defaults:
+      run:
+        working-directory: packages/python
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: grep -q "^__version__ = \"${GITHUB_REF_NAME#v}\"" src/bookinfo/__init__.py
+      - run: grep -q "^__version__ = \"${GITHUB_REF_NAME##*/v}\"" src/bookinfo/__init__.py
       - run: uv run pytest
       - run: uv build
       - uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: dist/
+          path: packages/python/dist/
 
-  publish:
-    needs: build
+  python:
+    needs: python-build
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -32,3 +37,69 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  typescript:
+    if: startsWith(github.ref_name, 'packages/typescript/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/typescript
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: test "$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME##*/v}"
+      - run: npm ci
+      - run: npm test
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  rust:
+    if: startsWith(github.ref_name, 'packages/rust/v')
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: grep -q "^version = \"${GITHUB_REF_NAME##*/v}\"" Cargo.toml
+      - run: cargo test
+      - run: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  ruby:
+    if: startsWith(github.ref_name, 'packages/ruby/v')
+    runs-on: ubuntu-latest
+    environment: rubygems
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/ruby
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+          working-directory: packages/ruby
+      - run: grep -q "\"${GITHUB_REF_NAME##*/v}\"" lib/bookinfo/version.rb
+      - run: bundle exec rake test
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          trusted-publisher: true
+          owner: "258226"
+      - run: gem build bookinfo.gemspec && gem push bookinfo-*.gem

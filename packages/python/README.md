@@ -1,0 +1,138 @@
+# bookinfo
+
+[![PyPI](https://img.shields.io/pypi/v/bookinfo)](https://pypi.org/project/bookinfo/)
+
+Look up books from Python: millions of books and authors with series, ISBNs, editions,
+descriptions, ratings, covers and similar books. Free, no API key, no dependencies.
+
+```sh
+pip install bookinfo
+```
+
+```python
+import bookinfo
+
+book = bookinfo.isbn("978-0-7475-3269-9")
+book.title  # "Harry Potter and the Philosopher's Stone"
+book.authors[0].name  # "J. K. Rowling"
+book.stats.rating  # 4.2
+
+for book in bookinfo.search("dune", limit=3):
+    print(book.year, book.title)
+```
+
+## Books
+
+```python
+work = bookinfo.work(82563)  # everything known about one book
+work.description.text
+work.series  # SeriesPlace(name="Harry Potter", position=1, next=82537, ...)
+work.editions[0].publisher
+work.pages, work.characters, work.awards
+
+bookinfo.work(82563, language="de").title  # "Harry Potter und der Stein der Weisen"
+bookinfo.works([82563, 82537])  # up to 50 books at once
+bookinfo.similar(82563, limit=5)  # books like this one
+bookinfo.recommend([82563, 27482])  # books like all of these, up to 10
+bookinfo.random(tag="fantasy", cover=True)
+```
+
+## Search and browse
+
+```python
+bookinfo.search("dune", tag="science-fiction", year_to=1970, limit=100)
+bookinfo.catalogue("de", tag="fantasy", sort="rating")  # most read books of a language
+bookinfo.suggest("tolk")  # autocomplete: authors and books
+bookinfo.tags()  # genres and topics with book counts
+bookinfo.languages()
+```
+
+| Option | Meaning |
+| --- | --- |
+| `language` | Catalogue code like `"en"` or `"de"` |
+| `author`, `tag` | Author id, slug from `tags()` |
+| `year_from`, `year_to` | First published between these years |
+| `cover` | `True` for books with a cover, `False` for books without |
+| `limit`, `page` | Up to 250 books per page |
+| `sort` | `popular`, `year`, `newest`, `title` or `rating`, in `catalogue` and `author_works` |
+
+Options set to `None` are ignored, so optional filters can be passed straight through.
+
+## Authors and series
+
+```python
+hit = bookinfo.search_authors("tolkien")[0]
+author = bookinfo.author(hit.id)  # bio, life dates, awards, links
+bookinfo.author_works(hit.id, sort="year")
+
+hit = bookinfo.search_series("discworld", language="en")[0]
+for volume in bookinfo.series(hit.id).works:
+    print(volume.position, volume.title)
+```
+
+## ISBNs
+
+```python
+bookinfo.isbn("0747532699")  # ISBN-10 or ISBN-13, dashes allowed
+bookinfo.isbns(["9780747532699", "123"])  # {"9780747532699": Book(...)}, known ones only
+
+check = bookinfo.check_isbn("0-306-40615-2")
+check.valid, check.isbn13  # True, "9780306406157"
+```
+
+## Images
+
+```python
+bookinfo.cover_url(book, width=640)  # 160, 320 or 640, None without a cover
+bookinfo.photo_url(author)  # 96 or 192, None without a photo
+```
+
+## Results and errors
+
+Results are frozen dataclasses from `bookinfo.models` with full type hints. Unknown
+values are `None`, unknown lists are empty.
+
+Every failure raises `BookInfoError`:
+
+```python
+from bookinfo import BookInfoError
+
+try:
+    bookinfo.isbn("0000000000")
+except BookInfoError as error:
+    error.status  # 404, or 0 when the server could not be reached
+    error.code  # "not_found"
+    error.message
+```
+
+Codes: `not_found`, `invalid_parameter`, `rate_limited`, `unavailable`, `http_error`,
+`invalid_response` and `network_error`. Rate limits, outages and network failures are
+retried with growing pauses first. Create your own client to change that:
+
+```python
+from bookinfo import BookInfo
+
+books = BookInfo(timeout=30, retries=5)
+books.search("foundation")
+```
+
+## Upgrading from 2
+
+- Lists come as a plain `list`: drop `.results`, `.tags`, `.languages` and `.suggestions`.
+- `paginate` and `more` are gone: ask for up to 250 books with `limit`, then use `page`.
+- `isbn()` returns the book itself, `isbns()` a dictionary.
+- `cover_url` and `photo_url` take a book or an author instead of ids.
+- `book.url`, `book.covers` and `author.photos` are gone: a page is
+  `https://shlf.bid/b/{id}/{language}`.
+- `edition.format` became the list `edition.formats`, `author.works` became
+  `author.work_count`.
+- Python 3.10 or newer.
+
+## Example app
+
+[examples/flask_app](https://github.com/tn3w/bookinfo/tree/main/packages/python/examples/flask_app)
+is a small book browser:
+
+```sh
+uv run --with flask flask --app examples/flask_app/app run
+```

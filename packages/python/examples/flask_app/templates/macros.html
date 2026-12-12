@@ -1,0 +1,27 @@
+{% macro book_card(book) %}
+<li class="card">
+  <a href="{{ url_for('book', work_id=book.id, language=book.language) }}">
+    {% if book.cover %}
+      <img src="{{ cover_url(book) }}" alt="" loading="lazy">
+    {% else %}
+      <div class="blank">no cover</div>
+    {% endif %}
+    <strong>{{ book.title }}</strong>
+  </a>
+  <span class="muted">
+    {{ book.authors | map(attribute='name') | join(', ') }}{% if book.year %} · {{ book.year }}{% endif %}
+  </span>
+</li>
+{% endmacro %}
+
+{% macro pager(books) %}
+{% set number = request.args.get('page', 1) | int %}
+<nav class="pager">
+  {% if number > 1 %}
+    <a href="{{ page_url(number - 1) }}">← Previous</a>
+  {% else %}<span></span>{% endif %}
+  {% if books | length == page_size %}
+    <a href="{{ page_url(number + 1) }}">Next →</a>
+  {% endif %}
+</nav>
+{% endmacro %}

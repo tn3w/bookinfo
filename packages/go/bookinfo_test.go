@@ -1,0 +1,170 @@
+package bookinfo
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"testing"
+	"time"
+)
+
+type reply struct {
+	status     int
+	body       string
+	retryAfter string
+}
+
+func serve(t *testing.T, replies ...reply) (*Client, *[]string) {
+	t.Helper()
+	var paths []string
+	handler := func(writer http.ResponseWriter, request *http.Request) {
+		next := replies[min(len(paths), len(replies)-1)]
+		paths = append(paths, request.URL.RequestURI())
+		if next.retryAfter != "" {
+			writer.Header().Set("Retry-After", next.retryAfter)
+		}
+		writer.WriteHeader(next.status)
+		_, _ = writer.Write([]byte(next.body))
+	}
+	server := httptest.NewServer(http.HandlerFunc(handler))
+	t.Cleanup(server.Close)
+
+	client := New()
+	client.BaseURL = server.URL
+	return client, &paths
+}
+
+func TestCallsBuildTheDocumentedURL(t *testing.T) {
+	client, paths := serve(t, reply{status: 200, body: "{}"})
+	ctx := t.Context()
+
+	_, _ = client.Search(ctx, "dune", &Options{Tag: "sci fi", YearTo: 1970, Cover: WithCover})
+	_, _ = client.Works(ctx, []int{1, 2}, nil)
+	_, _ = client.ISBN(ctx, "0-306/40615 2")
+	_, _ = client.Catalogue(ctx, "de", &Options{Page: 2, Sort: SortRating})
+
+	expected := []string{
+		"/api/v1/search?cover=true&q=dune&tag=sci+fi&year_to=1970",
+		"/api/v1/works?ids=1%2C2",
+		"/api/v1/isbn/0-306%2F40615%202",
+		"/api/v1/catalogue/de?page=2&sort=rating",
+	}
+	if !slices.Equal(*paths, expected) {
+		t.Errorf("got %q, want %q", *paths, expected)
+	}
+}
+
+func TestListsAndLookupsReturnTheirBooks(t *testing.T) {
+	book := `{"id": 5, "language": "en", "title": "Dune", "cover": true}`
+	match := `{"isbn": "9780441172719", "book": ` + book + `}`
+	client, _ := serve(t,
+		reply{status: 200, body: `{"results": [` + match + `]}`},
+		reply{status: 200, body: match},
+	)
+
+	books, err := client.ISBNs(t.Context(), []string{"0441172717"})
+	if err != nil || books["9780441172719"].ID != 5 {
+		t.Fatalf("got %+v, %v", books, err)
+	}
+
+	dune, err := client.ISBN(t.Context(), "0441172717")
+	if err != nil || dune.Title != "Dune" {
+		t.Fatalf("got %+v, %v", dune, err)
+	}
+	if cover := client.CoverURL(dune, 640); cover != client.BaseURL+"/b/5/en/640.avif" {
+		t.Errorf("got %s", cover)
+	}
+	if cover := client.CoverURL(Book{ID: 5}, 640); cover != "" {
+		t.Errorf("got %s for a book without a cover", cover)
+	}
+}
+
+func TestFailuresCarryStatusAndCode(t *testing.T) {
+	cases := map[string]struct {
+		reply  reply
+		status int
+	}{
+		"not_found":        {reply{404, `{"error": {"code": "not_found", "message": "nope"}}`, ""}, 404},
+		"http_error":       {reply{400, "<html>", ""}, 400},
+		"invalid_response": {reply{200, "<html>", ""}, 200},
+	}
+	for code, test := range cases {
+		t.Run(code, func(t *testing.T) {
+			client, paths := serve(t, test.reply)
+			_, err := client.Languages(t.Context())
+
+			var failure *Error
+			if !errors.As(err, &failure) || failure.Code != code || failure.Status != test.status {
+				t.Errorf("got %v", err)
+			}
+			if len(*paths) != 1 {
+				t.Errorf("got %d requests, want 1", len(*paths))
+			}
+		})
+	}
+}
+
+func TestTemporaryFailuresAreRetried(t *testing.T) {
+	client, paths := serve(t,
+		reply{status: 503, retryAfter: "0"},
+		reply{status: 429, retryAfter: "0"},
+		reply{status: 200, body: `{"languages": [{"code": "en"}]}`},
+	)
+
+	languages, err := client.Languages(t.Context())
+	if err != nil || len(languages) != 1 || len(*paths) != 3 {
+		t.Errorf("got %v, %v after %d requests", languages, err, len(*paths))
+	}
+}
+
+func TestTheContextEndsTheWaitForARetry(t *testing.T) {
+	client, _ := serve(t, reply{status: 503, retryAfter: "30"})
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := client.Languages(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestLiveAPIMatchesTheModels(t *testing.T) {
+	address := os.Getenv("BOOKINFO_LIVE")
+	if address == "" {
+		t.Skip("set BOOKINFO_LIVE to call a real API")
+	}
+	client := New()
+	client.BaseURL = address
+
+	book, err := client.ISBN(t.Context(), "978-0-7475-3269-9")
+	if err != nil || !book.Cover {
+		t.Fatalf("got %+v, %v", book, err)
+	}
+	work, err := client.Work(t.Context(), book.ID, nil)
+	if err != nil || work.Authors[0].Name != "J. K. Rowling" || work.Series == nil {
+		t.Fatalf("got %+v, %v", work, err)
+	}
+	series, err := client.Series(t.Context(), work.Series.ID, nil)
+	if err != nil || series.Works[1].Position != 2 {
+		t.Errorf("got %+v, %v", series, err)
+	}
+	if _, err := client.Author(t.Context(), work.Authors[0].ID, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDelaysStayWithinThirtySeconds(t *testing.T) {
+	delays := map[string]time.Duration{"": 4, "3": 3, "-5": 0, "9223372037": 30}
+	for header, seconds := range delays {
+		failure := &Error{retryAfter: header}
+		if delay := failure.delay(2); delay != seconds*time.Second {
+			t.Errorf("got %s for %q", delay, header)
+		}
+	}
+	if delay := (&Error{}).delay(100); delay != 30*time.Second {
+		t.Errorf("got %s after 100 attempts", delay)
+	}
+}

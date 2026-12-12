@@ -1,0 +1,117 @@
+require "minitest/autorun"
+require "socket"
+require "bookinfo"
+
+class TestBookinfo < Minitest::Test
+  DUNE = {id: 5, language: "en", title: "Dune", cover: true}.freeze
+
+  def serve(*replies, **options)
+    server = TCPServer.new("127.0.0.1", 0)
+    @paths = []
+    @thread = Thread.new do
+      replies.each do |status, body, headers|
+        socket = server.accept
+        @paths << socket.gets.split[1]
+        nil until socket.gets.chomp.empty?
+        body = JSON.generate(body) unless body.is_a?(String)
+        lines = {"Content-Length" => body.bytesize, "Connection" => "close", "Retry-After" => 0}
+        lines = lines.merge(headers || {}).map { |name, value| "#{name}: #{value}\r\n" }.join
+        socket.write("HTTP/1.1 #{status} Reply\r\n#{lines}\r\n#{body}")
+        socket.close
+      end
+    end
+    Bookinfo::Client.new(base_url: "http://127.0.0.1:#{server.addr[1]}/", **options)
+  end
+
+  def teardown = @thread&.kill
+
+  def test_calls_build_the_documented_url
+    client = serve(*[[200, {results: []}]] * 3, [200, {valid: false}])
+
+    client.search("dune", tag: "sci fi", year_to: 1970, cover: false, language: nil)
+    client.works([1, 2])
+    client.catalogue("de", page: 2, sort: :rating)
+    client.check_isbn("0-306/40615 2")
+
+    assert_equal [
+      "/api/v1/search?q=dune&tag=sci+fi&year_to=1970&cover=false",
+      "/api/v1/works?ids=1%2C2",
+      "/api/v1/catalogue/de?page=2&sort=rating",
+      "/api/v1/isbn/0-306%2F40615%202/check"
+    ], @paths
+  end
+
+  def test_lists_and_lookups_return_their_books
+    match = {isbn: "9780441172719", book: DUNE}
+    client = serve([200, {results: [match]}], [200, match])
+
+    assert_equal "Dune", client.isbns(["0441172717"])["9780441172719"].title
+    book = client.isbn("0441172717")
+    assert_match %r{\Ahttp://127.+/b/5/en/640\.avif\z}, client.cover_url(book, width: 640)
+    assert_nil client.cover_url(book.with(cover: false))
+  end
+
+  def test_omitted_fields_are_nil_or_empty_at_every_level
+    work = serve([200, {**DUNE, editions: [{isbn: "1"}], surprise: 1}]).work(5)
+
+    assert_nil work.series
+    assert_nil work.year
+    assert_empty work.awards
+    assert_empty work.editions.first.formats
+  end
+
+  def test_old_ids_are_followed
+    client = serve([301, "", {"Location" => "/api/v1/works/5?language=en"}], [200, DUNE])
+
+    assert_equal 5, client.work(1, language: "en").id
+    assert_equal "/api/v1/works/5?language=en", @paths.last
+  end
+
+  def test_failures_carry_status_and_code
+    missing = {error: {code: "not_found", message: "nope"}}
+    cases = [
+      [404, missing, "not_found"], [400, "<html>", "http_error"],
+      [304, "", "http_error"], [200, "<html>", "invalid_response"]
+    ]
+    cases.each do |status, body, code|
+      error = assert_raises(Bookinfo::Error) { serve([status, body]).languages }
+
+      assert_equal [status, code], [error.status, error.code]
+    end
+  end
+
+  def test_temporary_failures_are_retried
+    client = serve([503, ""], [429, ""], [200, {languages: []}])
+
+    assert_empty client.languages
+    assert_equal 3, @paths.size
+  end
+
+  def test_cut_off_answers_are_retried
+    client = serve([200, "{", {"Content-Length" => 99}], [200, {languages: []}])
+    client.define_singleton_method(:sleep) { |_| }
+
+    assert_empty client.languages
+    assert_equal 2, @paths.size
+  end
+
+  def test_unreachable_servers_raise_a_network_error
+    client = Bookinfo::Client.new(base_url: "http://127.0.0.1:1", retries: 0)
+
+    error = assert_raises(Bookinfo::Error) { client.languages }
+    assert_equal [0, "network_error"], [error.status, error.code]
+  end
+
+  def test_live_api_matches_the_models
+    skip "set BOOKINFO_LIVE to call a real API" unless ENV["BOOKINFO_LIVE"]
+    client = Bookinfo::Client.new(base_url: ENV["BOOKINFO_LIVE"])
+
+    book = client.isbn("978-0-7475-3269-9")
+    work = client.work(book.id)
+
+    assert_equal "J. K. Rowling", client.author(work.authors.first.id).name
+    assert_equal 2, client.series(work.series.id).works[1].position
+    refute_empty client.tags
+    assert_respond_to Bookinfo, :search
+  end
+end

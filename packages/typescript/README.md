@@ -1,0 +1,82 @@
+# bookinfo-client
+
+Look up books from JavaScript and TypeScript: millions of books and authors with series,
+ISBNs, editions, descriptions, ratings, covers and similar books. Free, no API key, no
+dependencies. Runs in browsers, Node.js, Deno and Bun.
+
+```sh
+npm install bookinfo-client
+```
+
+```ts
+import { bookinfo } from 'bookinfo-client';
+
+const book = await bookinfo.isbn('978-0-7475-3269-9');
+book.title; // "Harry Potter and the Philosopher's Stone"
+book.stats?.rating; // 4.2
+bookinfo.coverUrl(book, 640); // undefined for a book without a cover
+
+for (const { year, title } of await bookinfo.search('dune', { yearTo: 1970, limit: 5 })) {
+  console.log(year, title);
+}
+```
+
+## Calls
+
+```ts
+await bookinfo.work(82563, { language: 'de' }); // everything known about a book
+await bookinfo.works([82563, 82537]); // up to 50 books at once
+await bookinfo.similar(82563);
+await bookinfo.recommend([82563, 27482]); // books like all of these, up to 10
+await bookinfo.random({ tag: 'fantasy', cover: true });
+
+await bookinfo.catalogue('en', { tag: 'fantasy', sort: 'rating' }); // most read books
+await bookinfo.suggest('tolk'); // autocomplete: authors and books
+await bookinfo.tags();
+await bookinfo.languages();
+
+await bookinfo.isbns(['9780747532699']); // Map of ISBN-13 to book, known ones only
+await bookinfo.checkIsbn('0-306-40615-2'); // { valid, isbn13, isbn10 }
+
+await bookinfo.searchAuthors('tolkien');
+await bookinfo.author(23919); // bio, life dates, awards, links
+await bookinfo.authorWorks(23919, { sort: 'year' });
+
+await bookinfo.searchSeries('discworld', { language: 'en' });
+await bookinfo.series(82563); // its works in reading order
+```
+
+`search`, `catalogue` and `random` take the filters `author` (id), `tag` (slug from
+`tags()`), `yearFrom`, `yearTo` and `cover`. `search`, `catalogue` and `authorWorks` return
+up to 250 books per `page` with `limit`. Most calls take a `language`. Values the API does
+not know are missing.
+
+## Errors
+
+Failures reject with a `BookInfoError`:
+
+```ts
+import { BookInfoError } from 'bookinfo-client';
+
+try {
+  await bookinfo.isbn('0000000000');
+} catch (error) {
+  if (error instanceof BookInfoError) {
+    error.status; // 404, or 0 when the server could not be reached
+    error.code; // 'not_found'
+  }
+}
+```
+
+Rate limits, outages and network failures are retried first. Every call takes a `signal`
+to abort it. Create your own client to change the defaults:
+
+```ts
+import { BookInfo } from 'bookinfo-client';
+
+const books = new BookInfo({ timeout: 30_000, retries: 5 });
+```
+
+## License
+
+MIT

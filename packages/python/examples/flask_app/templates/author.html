@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import book_card, pager with context %}
+{% block title %}{{ author.name }} · Shelf{% endblock %}
+{% block content %}
+<div class="detail">
+  <div class="card">
+    {% if author.photo %}
+      <img src="{{ photo_url(author) }}" alt="{{ author.name }}">
+    {% else %}
+      <div class="blank">no photo</div>
+    {% endif %}
+  </div>
+  <div>
+    <h2>{{ author.name }}</h2>
+    <p class="muted">
+      {% if author.born %}{{ author.birth_date or author.born }}{% if author.birthplace %}, {{ author.birthplace }}{% endif %}{% endif %}
+      {% if author.died %} – {{ author.death_date or author.died }}{% if author.deathplace %}, {{ author.deathplace }}{% endif %}{% endif %}
+    </p>
+    {% if author.names %}<p class="muted">Also known as {{ author.names | join(', ') }}</p>{% endif %}
+    {% if author.bio %}<p>{{ author.bio }}</p>{% endif %}
+    {% if author.links %}
+      <p class="muted">{% for link in author.links if link.url.startswith(('http://', 'https://')) %}<a href="{{ link.url }}" rel="noopener">{{ link.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+    {% endif %}
+  </div>
+</div>
+
+<h3>Books</h3>
+<p class="muted">
+  Sort by
+  {% for sort in ['popular', 'year', 'newest', 'title', 'rating'] %}
+    <a href="{{ url_for('author', author_id=author.id, sort=sort) }}">{{ sort }}</a>{{ ' · ' if not loop.last }}
+  {% endfor %}
+</p>
+<ul class="grid">{% for book in books %}{{ book_card(book) }}{% endfor %}</ul>
+{{ pager(books) }}
+{% endblock %}

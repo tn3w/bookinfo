@@ -1,0 +1,168 @@
+use bookinfo::{Client, Error, Options, Sort};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+type Paths = Arc<Mutex<Vec<String>>>;
+
+fn reply(status: u16, body: &str) -> String {
+    let length = body.len();
+    format!(
+        "HTTP/1.1 {status} Reply\r\nRetry-After: 0\r\nConnection: close\r\n\
+        Content-Length: {length}\r\n\r\n{body}"
+    )
+}
+
+fn serve(replies: Vec<String>) -> (Client, Paths) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let paths = Paths::default();
+    let seen = paths.clone();
+    std::thread::spawn(move || {
+        for reply in replies {
+            let mut stream = listener.accept().unwrap().0;
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let first = lines.next().unwrap().unwrap();
+            lines.find(|line| line.as_ref().unwrap().is_empty());
+            seen.lock()
+                .unwrap()
+                .push(first.split(' ').nth(1).unwrap().to_string());
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    (Client::new().with_base_url(&address), paths)
+}
+
+#[test]
+fn calls_build_the_documented_url() {
+    let empty = reply(200, r#"{"results": []}"#);
+    let (client, paths) =
+        serve(vec![empty.clone(), empty.clone(), empty, reply(404, "")]);
+
+    let options = Options {
+        tag: Some("sci fi"),
+        year_to: Some(1970),
+        cover: Some(true),
+        ..Default::default()
+    };
+    client.search("dune", options).unwrap();
+    client.works(&[1, 2], Options::default()).unwrap();
+    let options = Options {
+        sort: Some(Sort::Rating),
+        page: Some(2),
+        ..Default::default()
+    };
+    client.catalogue("de", options).unwrap();
+    client.isbn("0-306/40615 2").unwrap_err();
+
+    let expected = [
+        "/api/v1/search?q=dune&tag=sci%20fi&year_to=1970&cover=true",
+        "/api/v1/works?ids=1%2C2",
+        "/api/v1/catalogue/de?sort=rating&page=2",
+        "/api/v1/isbn/0-306%2F40615%202",
+    ];
+    assert_eq!(*paths.lock().unwrap(), expected);
+}
+
+#[test]
+fn lists_and_lookups_return_their_books() {
+    let book =
+        r#"{"id": 5, "language": "en", "title": "Dune", "authors": [], "cover": true}"#;
+    let found = format!(r#"{{"isbn": "9780441172719", "book": {book}}}"#);
+    let (client, _) = serve(vec![
+        reply(200, &format!(r#"{{"results": [{found}]}}"#)),
+        reply(200, &found),
+    ]);
+
+    let books = client.isbns(&["0441172717"]).unwrap();
+    let dune = client.isbn("0441172717").unwrap();
+
+    assert_eq!(books["9780441172719"], dune);
+    assert_eq!((dune.title.as_str(), dune.year), ("Dune", None));
+    assert!(
+        client
+            .cover_url(&dune, 640)
+            .unwrap()
+            .ends_with("/b/5/en/640.avif")
+    );
+    assert_eq!(client.cover_url(&bookinfo::Book::default(), 640), None);
+}
+
+#[test]
+fn failures_carry_status_and_code() {
+    let missing = r#"{"error": {"code": "not_found", "message": "nope"}}"#;
+    for (status, body, expected) in
+        [(404, missing, "not_found"), (400, "<html>", "http_error")]
+    {
+        let (client, paths) = serve(vec![reply(status, body)]);
+        let error = client.languages().unwrap_err();
+
+        let Error::Api {
+            status: found,
+            code,
+            ..
+        } = error
+        else {
+            panic!("{error}")
+        };
+        assert_eq!((found, code.as_str()), (status, expected));
+        assert_eq!(paths.lock().unwrap().len(), 1);
+    }
+
+    let (client, _) = serve(vec![reply(200, "<html>")]);
+    assert!(matches!(client.languages(), Err(Error::Decode(_))));
+}
+
+#[test]
+fn temporary_failures_are_retried() {
+    let found = reply(200, r#"{"languages": []}"#);
+    let (client, paths) = serve(vec![reply(503, ""), reply(429, ""), found]);
+
+    assert!(client.languages().unwrap().is_empty());
+    assert_eq!(paths.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn years_before_christ_are_read() {
+    let republic = r#"{"id": 1, "language": "en", "title": "Republic", "authors": [],
+        "stats": {"readers": 9, "ratings": 2, "rating": 4.5, "editions": 3},
+        "first_published": -380}"#;
+    let (client, _) = serve(vec![reply(200, republic), reply(200, "{}")]);
+
+    let work = client.work(1, Options::default()).unwrap();
+    assert_eq!(work.first_published, Some(-380));
+    assert_eq!(work.book.stats.unwrap().rating, Some(4.5));
+    assert!(matches!(
+        client.work(1, Options::default()),
+        Err(Error::Decode(_))
+    ));
+}
+
+#[test]
+fn unreachable_servers_are_network_errors() {
+    let client = Client::new()
+        .with_base_url("http://127.0.0.1:1")
+        .with_retries(0);
+
+    assert!(matches!(client.languages(), Err(Error::Network(_))));
+}
+
+#[test]
+fn live_api_matches_the_models() {
+    let Ok(address) = std::env::var("BOOKINFO_LIVE") else {
+        return;
+    };
+    let client = Client::new().with_base_url(&address);
+
+    let book = client.isbn("978-0-7475-3269-9").unwrap();
+    let work = client.work(book.id, Options::default()).unwrap();
+    let series = client
+        .series(work.series.unwrap().id, Options::default())
+        .unwrap();
+    let author = client
+        .author(work.book.authors[0].id, Options::default())
+        .unwrap();
+
+    assert!(book.cover && author.name == "J. K. Rowling");
+    assert_eq!(series.works[1].position, 2);
+}

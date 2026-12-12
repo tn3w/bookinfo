@@ -1,0 +1,70 @@
+package bookinfo
+
+import (
+	"net/url"
+	"strconv"
+)
+
+type Sort string
+
+const (
+	SortPopular Sort = "popular"
+	SortYear    Sort = "year"
+	SortNewest  Sort = "newest"
+	SortTitle   Sort = "title"
+	SortRating  Sort = "rating"
+)
+
+type CoverFilter string
+
+const (
+	WithCover    CoverFilter = "true"
+	WithoutCover CoverFilter = "false"
+)
+
+// Options narrow a request. Zero fields are left out, and each method lists the
+// ones it uses. Nil is the same as an empty Options.
+type Options struct {
+	Language string // catalogue code like "en" or "de"
+	Author   int    // author id
+	Tag      string // slug from [Client.Tags]
+	YearFrom int
+	YearTo   int
+	Cover    CoverFilter
+	Sort     Sort
+	Limit    int
+	Page     int
+}
+
+func (options *Options) query() url.Values {
+	query := url.Values{}
+	if options == nil {
+		return query
+	}
+
+	texts := map[string]string{
+		"language": options.Language,
+		"tag":      options.Tag,
+		"cover":    string(options.Cover),
+		"sort":     string(options.Sort),
+	}
+	for name, text := range texts {
+		if text != "" {
+			query.Set(name, text)
+		}
+	}
+
+	numbers := map[string]int{
+		"author":    options.Author,
+		"year_from": options.YearFrom,
+		"year_to":   options.YearTo,
+		"limit":     options.Limit,
+		"page":      options.Page,
+	}
+	for name, number := range numbers {
+		if number != 0 {
+			query.Set(name, strconv.Itoa(number))
+		}
+	}
+	return query
+}

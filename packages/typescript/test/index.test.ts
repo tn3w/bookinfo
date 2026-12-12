@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BookInfo, BookInfoError } from '../src/index.ts';
+
+const API = 'https://shlf.bid/api/v1';
+
+type Reply = Response | Error;
+
+const json = (body: unknown, status = 200, headers = {}) =>
+  Response.json(body, { status, headers });
+
+const failure = (status: number, code: string, headers = {}) =>
+  json({ error: { code, message: 'nope' } }, status, headers);
+
+function clientWith(replies: Reply[], options = {}) {
+  const urls: string[] = [];
+  const fetch = async (url: unknown) => {
+    const reply = replies[Math.min(urls.length, replies.length - 1)]!;
+    urls.push(String(url));
+    if (reply instanceof Error) throw reply;
+    return reply.clone();
+  };
+  return { books: new BookInfo({ ...options, fetch }), urls };
+}
+
+test('calls build the documented url', async () => {
+  const { books, urls } = clientWith([json({ results: [], suggestions: [] })]);
+
+  await books.search('dune', { tag: 'sci fi', yearTo: 1970, cover: true });
+  await books.works([1, 2]);
+  await books.isbn('0-306/40615 2');
+  await books.catalogue('de', { page: 2, sort: 'rating', language: undefined } as object);
+  await books.suggest('tolk', { language: 'de' });
+
+  assert.deepEqual(urls, [
+    `${API}/search?q=dune&tag=sci+fi&year_to=1970&cover=true`,
+    `${API}/works?ids=1%2C2`,
+    `${API}/isbn/0-306%2F40615%202`,
+    `${API}/catalogue/de?page=2&sort=rating`,
+    `${API}/suggest?q=tolk&language=de`,
+  ]);
+});
+
+test('answers use camel case at every level', async () => {
+  const { books } = clientWith([
+    json({
+      id: 5,
+      original_title: 'Dune',
+      editions: [{ isbn: '1' }],
+      content_notes: ['war'],
+    }),
+  ]);
+
+  const work = await books.work(5);
+
+  assert.equal(work.originalTitle, 'Dune');
+  assert.deepEqual(work.contentNotes, ['war']);
+  assert.equal(work.awards, undefined);
+});
+
+test('failures reject with a BookInfoError', async () => {
+  const cases: [Reply, number, string][] = [
+    [failure(404, 'not_found'), 404, 'not_found'],
+    [new Response('<html>', { status: 400 }), 400, 'http_error'],
+    [json({ error: 'blocked' }, 403), 403, 'http_error'],
+    [new Response('<html>'), 200, 'invalid_response'],
+    [new TypeError('refused'), 0, 'network_error'],
+  ];
+  for (const [reply, status, code] of cases) {
+    const { books, urls } = clientWith([reply], { retries: 0 });
+    await assert.rejects(books.languages(), { name: 'BookInfoError', status, code });
+    assert.equal(urls.length, 1);
+  }
+});
+
+test('temporary failures are retried after the time the server asks for', async () => {
+  const wait = { 'retry-after': '0' };
+  const { books, urls } = clientWith([
+    failure(429, 'rate_limited', wait),
+    failure(503, 'unavailable', wait),
+    json({ languages: [] }),
+  ]);
+
+  assert.deepEqual(await books.languages(), []);
+  assert.equal(urls.length, 3);
+});
+
+test('a custom fetch is called without a receiver', async () => {
+  const receivers: unknown[] = [];
+  const fetch = async function (this: unknown) {
+    receivers.push(this);
+    return json({ languages: [] });
+  };
+
+  await new BookInfo({ fetch }).languages();
+  assert.deepEqual(receivers, [undefined]);
+});
+
+test('client errors are not retried', async () => {
+  const { books, urls } = clientWith([failure(400, 'invalid_parameter')]);
+
+  await assert.rejects(books.search('x', { limit: 99 }), BookInfoError);
+  assert.equal(urls.length, 1);
+});
+
+test('aborting stops the wait for the next attempt', async () => {
+  const { books, urls } = clientWith([
+    failure(503, 'unavailable', { 'retry-after': '30' }),
+  ]);
+  const controller = new AbortController();
+  const pending = books.languages({ signal: controller.signal });
+  setTimeout(() => controller.abort(), 10);
+
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(urls.length, 1);
+});
+
+test('lists and lookups return their books', async () => {
+  const book = { id: 5, language: 'en', title: 'Dune', authors: [] };
+  const { books } = clientWith([
+    json({ results: [{ isbn: '978', book }] }),
+    json({ book }),
+  ]);
+
+  assert.deepEqual(await books.isbns(['978']), new Map([['978', book]]));
+  assert.deepEqual(await books.isbn('978'), book);
+});
+
+test('image urls follow the base url', () => {
+  const books = new BookInfo({ baseUrl: 'http://localhost:8080/' });
+  const book = { id: 5, language: 'en', title: 'Dune', authors: [] };
+
+  assert.equal(books.coverUrl(book), undefined);
+  assert.equal(
+    books.coverUrl({ ...book, cover: true }, 640),
+    'http://localhost:8080/b/5/en/640.avif',
+  );
+});
+
+const live = process.env['BOOKINFO_LIVE'];
+test('the real api matches the types', { skip: !live }, async () => {
+  const books = new BookInfo({ baseUrl: live! });
+
+  const book = await books.isbn('978-0-7475-3269-9');
+  const work = await books.work(book.id);
+  const series = await books.series(work.series!.id);
+
+  assert.equal(work.authors[0]!.name, 'J. K. Rowling');
+  assert.equal(series.works[1]!.position, 2);
+  assert.equal((await books.catalogue('en', { limit: 1 })).length, 1);
+  assert.ok((await books.tags())[0]!.works > 0);
+});
