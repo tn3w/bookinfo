@@ -45,8 +45,7 @@ Each package stands alone and is tested with the usual command of its language. 
 `BOOKINFO_LIVE=https://shlf.bid` to run the test that calls the real API as well.
 
 A GitHub release tagged `packages/<directory>/v<version>`, like `packages/python/v3.0.0`,
-publishes that package. npm holds its version until it is approved on npmjs.com or with
-`npm stage approve`.
+publishes that package.
 
 ## License
 

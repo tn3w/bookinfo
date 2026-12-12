@@ -57,7 +57,7 @@ jobs:
       - run: test "$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME##*/v}"
       - run: npm ci
       - run: npm test
-      - run: npm stage publish
+      - run: npm publish
 
   rust:
     if: startsWith(github.ref_name, 'packages/rust/v')
