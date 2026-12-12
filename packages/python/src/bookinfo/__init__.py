@@ -28,10 +28,15 @@ from bookinfo.models import (
 if TYPE_CHECKING:
     from typing_extensions import Unpack
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 __all__ = [
     "BookInfo",
     "BookInfoError",
+    "InvalidParameterError",
+    "NetworkError",
+    "NotFoundError",
+    "RateLimitError",
+    "UnavailableError",
     "author",
     "author_works",
     "catalogue",
@@ -60,7 +65,6 @@ HEADERS = {
     "Accept": "application/json",
     "Accept-Encoding": "gzip",
 }
-RETRY_STATUSES = {0, 429, 502, 503, 504}
 MAX_RETRY_DELAY = 30
 
 T = TypeVar("T")
@@ -121,6 +125,37 @@ class BookInfoError(Exception):
         return f"{self.code}: {self.message}"
 
 
+class NotFoundError(BookInfoError):
+    pass
+
+
+class InvalidParameterError(BookInfoError):
+    pass
+
+
+class RateLimitError(BookInfoError):
+    pass
+
+
+class UnavailableError(BookInfoError):
+    pass
+
+
+class NetworkError(BookInfoError):
+    pass
+
+
+ERRORS = {
+    400: InvalidParameterError,
+    404: NotFoundError,
+    429: RateLimitError,
+    502: UnavailableError,
+    503: UnavailableError,
+    504: UnavailableError,
+}
+TEMPORARY_ERRORS = (RateLimitError, UnavailableError, NetworkError)
+
+
 def _encode(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -144,11 +179,12 @@ def _body(response: Any) -> bytes:
 
 def _http_error(error: HTTPError) -> BookInfoError:
     retry_after = _seconds(error.headers.get("Retry-After", ""))
+    kind = ERRORS.get(error.code, BookInfoError)
     try:
         details = json.loads(_body(error))["error"]
-        return BookInfoError(error.code, details["code"], details["message"], retry_after)
+        return kind(error.code, details["code"], details["message"], retry_after)
     except (OSError, EOFError, ValueError, LookupError, TypeError):
-        return BookInfoError(error.code, "http_error", error.reason, retry_after)
+        return kind(error.code, "http_error", error.reason, retry_after)
 
 
 def _download(url: str, timeout: float) -> bytes:
@@ -158,7 +194,7 @@ def _download(url: str, timeout: float) -> bytes:
     except HTTPError as error:
         raise _http_error(error) from error
     except (OSError, EOFError, HTTPException) as error:
-        raise BookInfoError(0, "network_error", str(error) or repr(error)) from error
+        raise NetworkError(0, "network_error", str(error) or repr(error)) from error
 
 
 class BookInfo:
@@ -180,9 +216,7 @@ class BookInfo:
         for attempt in range(self.retries):
             try:
                 return _download(url, self.timeout)
-            except BookInfoError as error:
-                if error.status not in RETRY_STATUSES:
-                    raise
+            except TEMPORARY_ERRORS as error:
                 delay = 2**attempt if error.retry_after is None else error.retry_after
                 sleep(min(delay, MAX_RETRY_DELAY))
 

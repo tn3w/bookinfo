@@ -125,6 +125,26 @@ def test_failures_raise_book_info_error(server, reply, status, code):
 
 
 @pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (api_error(404, "not_found"), bookinfo.NotFoundError),
+        (api_error(400, "invalid_parameter"), bookinfo.InvalidParameterError),
+        (http_error(429, b"<html>slow down</html>"), bookinfo.RateLimitError),
+        (api_error(503, "unavailable"), bookinfo.UnavailableError),
+        (URLError("refused"), bookinfo.NetworkError),
+        (http_error(500), BookInfoError),
+    ],
+)
+def test_each_failure_has_its_own_error(server, reply, error):
+    server.replies = [reply]
+
+    with pytest.raises(BookInfoError) as raised:
+        BookInfo(retries=0).languages()
+
+    assert type(raised.value) is error
+
+
+@pytest.mark.parametrize(
     ("reply", "code"),
     [
         (lambda request: api_error(503, "unavailable"), "unavailable"),

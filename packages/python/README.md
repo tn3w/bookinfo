@@ -87,32 +87,38 @@ bookinfo.cover_url(book, width=640)  # 160, 320 or 640, None without a cover
 bookinfo.photo_url(author)  # 96 or 192, None without a photo
 ```
 
-## Results and errors
+## Results
 
 Results are frozen dataclasses from `bookinfo.models` with full type hints. Unknown
 values are `None`, unknown lists are empty.
 
-Every failure raises `BookInfoError`:
+## Errors
 
 ```python
-from bookinfo import BookInfoError
-
 try:
-    bookinfo.isbn("0000000000")
-except BookInfoError as error:
-    error.status  # 404, or 0 when the server could not be reached
-    error.code  # "not_found"
-    error.message
+    book = bookinfo.isbn("0000000000")
+except bookinfo.NotFoundError:
+    print("No such book")
+except bookinfo.NetworkError:
+    print("You seem to be offline")
 ```
 
-Codes: `not_found`, `invalid_parameter`, `rate_limited`, `unavailable`, `http_error`,
-`invalid_response` and `network_error`. Rate limits, outages and network failures are
-retried with growing pauses first. Create your own client to change that:
+| Error | Raised when |
+| --- | --- |
+| `NotFoundError` | The book, author, series or ISBN is unknown |
+| `InvalidParameterError` | An option or ISBN is not valid, the message says which |
+| `RateLimitError` | Too many requests, see `error.retry_after` |
+| `UnavailableError` | The server is down or starting |
+| `NetworkError` | The server could not be reached |
+
+All of them are a `BookInfoError`, which also covers anything unexpected. Each has a
+`message`, the HTTP `status` and the API's `code`.
+
+The last three are retried with growing pauses before they are raised. Create your own
+client to change that:
 
 ```python
-from bookinfo import BookInfo
-
-books = BookInfo(timeout=30, retries=5)
+books = bookinfo.BookInfo(timeout=30, retries=5)
 books.search("foundation")
 ```
 
